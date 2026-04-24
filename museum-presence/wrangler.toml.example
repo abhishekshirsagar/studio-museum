@@ -1,0 +1,17 @@
+name = "museum-presence"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+[[durable_objects.bindings]]
+name = "Rooms"
+class_name = "PresenceRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PresenceRoom"]
+
+[vars]
+# The subdomain portion of your Supabase project's URL — e.g. from
+# https://abcdefghij.supabase.co, this would be "abcdefghij". Used at runtime
+# inside onBeforeConnect to verify visitor JWTs against the project's JWKS.
+SUPABASE_PROJECT_REF = "YOUR_PROJECT_REF"

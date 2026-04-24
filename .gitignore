@@ -1,0 +1,15 @@
+# macOS
+.DS_Store
+
+# Vercel
+.vercel/
+
+# Cloudflare / wrangler
+museum-presence/.wrangler/
+museum-presence/.dev.vars
+museum-presence/node_modules/
+museum-presence/dist/
+
+# Config files with credentials — commit the .example counterparts instead
+museum/index.html
+museum-presence/wrangler.toml

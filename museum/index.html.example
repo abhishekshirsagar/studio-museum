@@ -1,0 +1,2585 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Studio+91 Museum</title>
+<link rel="icon" type="image/png" href="museum_fav.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display+SC:ital,wght@0,400;0,700;0,900;1,400;1,700;1,900&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; height: 100%; background: #ebd9b4; overflow: hidden; font-family: 'Playfair Display SC', serif; color: #3a2a18; }
+  /* Renaissance / medieval parchment overlay. Warm cream ground, sepia text,
+     gilt-bronze double rule around the card, and illuminated drop-cap hint. */
+  #overlay {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    background:
+      radial-gradient(ellipse at center, rgba(244, 230, 196, 0.97) 0%, rgba(216, 192, 148, 0.95) 100%);
+    z-index: 10; text-align: center; cursor: pointer;
+    color: #3a2a18;
+  }
+  #overlay .card {
+    position: relative;
+    max-width: 460px;
+    padding: 40px 44px 36px;
+    background:
+      radial-gradient(ellipse at 30% 20%, #fbf3dc 0%, #f1e2bd 55%, #e4cf9b 100%);
+    /* Outer gilt rule + thin inner rule via double-border trick */
+    border: 2px solid #8a6a2c;
+    box-shadow:
+      0 0 0 6px #f1e2bd,
+      0 0 0 7px #8a6a2c,
+      0 14px 40px rgba(60, 40, 10, 0.35),
+      inset 0 0 60px rgba(120, 80, 20, 0.12);
+    border-radius: 2px;
+  }
+  #overlay h1 {
+    margin: 0 0 14px; font-weight: 600; letter-spacing: 4px; font-size: 22px;
+    font-style: italic;
+    color: #5a3a14;
+    text-shadow: 0 1px 0 rgba(255, 240, 200, 0.7);
+  }
+  #overlay p {
+    margin: 6px 0; font-size: 12px; color: #6a4a22; line-height: 1.8;
+    letter-spacing: 2px;
+  }
+  #overlay p kbd {
+    background: #fbf3dc; border: 1px solid #8a6a2c; color: #5a3a14;
+    border-radius: 2px; padding: 1px 6px; font-size: 11px;
+    box-shadow: 0 1px 0 rgba(138, 106, 44, 0.3);
+  }
+  #overlay .hint {
+    margin-top: 22px; color: #8a2a1a; font-size: 11px; letter-spacing: 1px;
+  }
+  #overlay .hint.disabled { color: #a89068; }
+  #displayName {
+    margin-top: 22px; width: 80%; padding: 10px 12px;
+    background: #fbf3dc; color: #3a2a18;
+    border: 1px solid #8a6a2c; border-radius: 2px;
+    font-size: 13px; letter-spacing: 2px; text-align: center;
+    font-family: inherit; outline: none;
+    box-shadow: inset 0 2px 4px rgba(120, 80, 20, 0.12);
+  }
+  #displayName::placeholder { color: #a89068; font-style: italic; letter-spacing: 1px; }
+  #displayName:focus { border-color: #8a2a1a; box-shadow: inset 0 2px 4px rgba(120, 80, 20, 0.18), 0 0 0 2px rgba(138, 42, 26, 0.25); }
+  #toast {
+    position: fixed; bottom: 40px; left: 50%; transform: translateX(-50%);
+    padding: 10px 16px; border-radius: 4px;
+    background: rgba(20,20,20,0.9); color: #fff; font-size: 12px; letter-spacing: 1px;
+    z-index: 7; opacity: 0; transition: opacity 0.2s;
+    pointer-events: none;
+  }
+  #toast.visible { opacity: 1; }
+  /* Upload loader: shown only while the file is being sent to storage + the DB
+     insert is in flight. Covers the center of the screen so the user knows the
+     dialog-dismiss wasn't the end of the flow. */
+  #uploadLoader {
+    position: fixed; inset: 0; display: none;
+    align-items: center; justify-content: center;
+    background: rgba(255,255,255,0.35);
+    z-index: 9;
+    pointer-events: none;
+  }
+  #uploadLoader.visible { display: flex; }
+  #uploadLoader .spinner {
+    width: 48px; height: 48px;
+    border: 4px solid rgba(40,40,40,0.2);
+    border-top-color: #333;
+    border-radius: 50%;
+    animation: museum-spin 0.9s linear infinite;
+  }
+  #uploadLoader .label {
+    position: absolute; top: calc(50% + 46px); left: 50%;
+    transform: translateX(-50%);
+    color: #222; font-size: 12px; letter-spacing: 2px;
+  }
+  @keyframes museum-spin { to { transform: rotate(360deg); } }
+  /* Page-wide aged vignette: transparent center, deep warm-brown corners, plus
+     a subtle sepia wash so the whole image reads like it's viewed through a
+     smoked-glass frame. Sits above the WebGL canvas but below all UI — the HUD
+     (z:5) and everything else in the UI stack paints on top. */
+  #vignette {
+    position: fixed; inset: 0;
+    pointer-events: none; z-index: 4;
+    /* Single RGB held constant, only alpha ramps — prevents the color-shift
+       banding that shows up when interpolating between different colors. Extra
+       intermediate stops smooth the curve so the falloff reads as a soft gradient. */
+    background:
+      radial-gradient(ellipse at center,
+        rgba(58, 28, 8, 0.00) 45%,
+        rgba(58, 28, 8, 0.08) 65%,
+        rgba(58, 28, 8, 0.25) 78%,
+        rgba(58, 28, 8, 0.50) 88%,
+        rgba(58, 28, 8, 0.75) 95%,
+        rgba(58, 28, 8, 0.92) 100%);
+  }
+  kbd {
+    background: #fbf3dc; border: 1px solid #8a6a2c; color: #5a3a14;
+    border-radius: 2px; padding: 1px 6px; font-size: 11px;
+  }
+  /* HUD tablet — matches the starting overlay's text styling: sepia body copy
+     with 2px tracking, italic bronze hint, and parchment kbd keys with a thin
+     bronze rule and inset highlight. */
+  #hud {
+    position: fixed; bottom: 16px; left: 16px;
+    pointer-events: none; z-index: 5;
+    font-size: 12px; color: #6a4a22; letter-spacing: 2px; line-height: 1.8;
+    padding: 10px 14px;
+    background: rgba(251, 243, 220, 0.90);
+    border: 1px solid #8a6a2c;
+    border-radius: 2px;
+    box-shadow:
+      0 0 0 3px rgba(251, 243, 220, 0.90),
+      0 0 0 4px #8a6a2c,
+      0 2px 8px rgba(60, 40, 10, 0.28);
+  }
+  #hud .hint {
+    color: #8a6a2c; font-size: 11px; margin-bottom: 2px;
+    letter-spacing: 1px;
+  }
+  #hud kbd {
+    background: #fbf3dc; border: 1px solid #8a6a2c; color: #5a3a14;
+    border-radius: 2px; padding: 1px 6px; font-size: 11px;
+    box-shadow: 0 1px 0 rgba(138, 106, 44, 0.3);
+  }
+  /* Center-screen gaze reticle: a bronze-gilt dot that grows into a ringed
+     target when a frame is in focus. Tinted to match the sepia palette. */
+  #reticle {
+    position: fixed; left: 50%; top: 50%;
+    width: 6px; height: 6px; margin: -3px 0 0 -3px;
+    border-radius: 50%;
+    background: rgba(90, 58, 20, 0.75);   /* deep sepia */
+    pointer-events: none; z-index: 6;
+    transition: width 0.12s, height 0.12s, margin 0.12s, background 0.12s, border 0.12s;
+  }
+  #reticle.targeting {
+    width: 28px; height: 28px; margin: -14px 0 0 -14px;
+    background: rgba(138, 106, 44, 0.15);  /* bronze wash */
+    border: 2px solid #8a6a2c;             /* bronze gilt ring */
+  }
+  /* Prompt below the reticle when a frame is targeted — rendered as a small
+     parchment tablet with sepia text, matching the overlay treatment. */
+  #gaze-prompt {
+    position: fixed; left: 50%; top: calc(50% + 28px);
+    transform: translate(-50%, 0);
+    padding: 8px 14px;
+    background: rgba(251, 243, 220, 0.92); /* aged cream */
+    color: #5a3a14;                        /* deep sepia */
+    font-size: 11px; letter-spacing: 2px;
+    border: 1px solid #8a6a2c;
+    border-radius: 2px;
+    box-shadow: 0 2px 6px rgba(60, 40, 10, 0.2);
+    pointer-events: none; z-index: 6;
+    opacity: 0; transition: opacity 0.15s;
+    white-space: nowrap;
+  }
+  #gaze-prompt.visible { opacity: 1; }
+  #gaze-prompt small { color: #8a6a2c; margin-left: 8px; letter-spacing: 1px; font-size: 10px; }
+  /* Subtle resume prompt shown when pointer-lock is released after the user
+     has already entered the scene. Distinct from the full starting overlay:
+     no dim of the whole viewport, no re-entry of name — just a small clickable
+     parchment tablet sitting above the reticle position. */
+  #resumeHint {
+    position: fixed; left: 50%; top: 50%;
+    transform: translate(-50%, -50%);
+    padding: 14px 22px;
+    background: rgba(251, 243, 220, 0.94);
+    color: #5a3a14;
+    font-size: 13px; letter-spacing: 2px;
+    border: 1px solid #8a6a2c;
+    border-radius: 2px;
+    box-shadow:
+      0 0 0 3px rgba(251, 243, 220, 0.94),
+      0 0 0 4px #8a6a2c,
+      0 6px 18px rgba(60, 40, 10, 0.35);
+    z-index: 8;
+    opacity: 0; pointer-events: none;
+    cursor: pointer;
+    transition: opacity 0.18s;
+  }
+  #resumeHint.visible { opacity: 1; pointer-events: auto; }
+  /* Kept on-DOM but off-screen so input.click() reliably opens the file picker
+     across browsers (some block click() on display:none inputs). */
+  #upload { position: fixed; left: -9999px; top: -9999px; width: 1px; height: 1px; opacity: 0; }
+  /* Admin panel, only shown when the URL includes #admin */
+  #admin {
+    position: fixed; top: 12px; right: 12px; z-index: 11;
+    display: none; min-width: 280px;
+    padding: 14px 16px; border: 1px solid #333; border-radius: 6px;
+    background: rgba(15,15,15,0.94); color: #eee;
+    font-family: inherit; font-size: 12px; letter-spacing: 1px;
+  }
+  #admin.visible { display: block; }
+  #admin h2 { margin: 0 0 10px; font-size: 12px; font-weight: 500; color: #f66; letter-spacing: 3px; }
+  #admin input, #admin button {
+    width: 100%; padding: 8px 10px; margin-top: 8px; box-sizing: border-box;
+    font-family: inherit; font-size: 12px; letter-spacing: 1px;
+    background: #0a0a0a; color: #eee; border: 1px solid #333; border-radius: 3px;
+  }
+  #admin input:focus { outline: none; border-color: #6cf; }
+  #admin button { cursor: pointer; }
+  #admin button.danger { border-color: #622; color: #f66; }
+  #admin button.danger:hover { border-color: #f66; }
+  #admin button:disabled { cursor: wait; color: #888; border-color: #333; }
+  #admin .identity { margin: 4px 0 10px; color: #6cf; font-size: 11px; }
+  #admin .status { margin-top: 10px; font-size: 11px; color: #888; min-height: 1em; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div id="overlay">
+  <div class="card">
+    <h1>Studio<sup>+91</sup> Museum</h1>
+    <p> </p>
+    <p>Use <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to move</p>
+    <p> Use <kbd>Mouse</kbd> to look around </p>
+    <input id="displayName" type="text" placeholder="your name" maxlength="40" autocomplete="off" />
+    <div id="enterHint" class="hint disabled">Enter a name to start</div>
+  </div>
+</div>
+<div id="vignette"></div>
+<div id="hud">
+  <div class="hint">Press <kbd>Esc</kbd> for cursor</div>
+  <div><span id="peopleCount">—</span> online</div>
+</div>
+<div id="reticle"></div>
+<div id="gaze-prompt">Press E to exhibit art</div>
+<div id="resumeHint">Click to resume looking around</div>
+<div id="toast"></div>
+<div id="uploadLoader"><div class="spinner"></div><div class="label">Uploading…</div></div>
+<input type="file" id="upload" accept="image/*" />
+<div id="admin">
+  <h2>Admin</h2>
+  <div id="adminLogin">
+    <input id="adminEmail" type="email" placeholder="email" autocomplete="off" />
+    <input id="adminPassword" type="password" placeholder="password" autocomplete="off" />
+    <button id="adminLoginBtn" type="button">sign in</button>
+  </div>
+  <div id="adminPanel" style="display: none;">
+    <div class="identity" id="adminIdentity"></div>
+    <button id="adminClearBtn" type="button" class="danger">clear all frames</button>
+    <button id="adminLogoutBtn" type="button">sign out</button>
+    <div class="status">tip: press <kbd>R</kbd> while gazing at any frame to delete it.</div>
+  </div>
+  <div class="status" id="adminStatus"></div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/",
+    "@supabase/supabase-js": "https://esm.sh/@supabase/supabase-js@2.47.10",
+    "partysocket": "https://esm.sh/partysocket@1.1.18"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
+import { createClient } from '@supabase/supabase-js';
+import PartySocket from 'partysocket';
+
+// Supabase project. The anon key is public by design; RLS enforces security.
+// Fill in the two strings below with your project's values (or set via query string
+// ?sb_url=...&sb_key=... for local testing). Leaving these blank falls back to
+// offline/local-only mode so the scene still runs without a backend.
+const SUPABASE_URL = 'https://YOUR_PROJECT_REF.supabase.co';
+const SUPABASE_ANON_KEY = 'YOUR_SUPABASE_PUBLISHABLE_KEY';
+// PartyKit presence endpoint. Leave blank to disable presence (scene still runs,
+// no live multiplayer). Point at 'localhost:8787' during `wrangler dev`, or
+// 'museum-presence.<account>.workers.dev' in production.
+const PRESENCE_HOST = '';
+// Override the SDK's default auth lock with a passthrough. The default uses
+// navigator.locks to serialize auth ops across tabs, but if a prior tab closed
+// while holding the lock (or the sign-in that "holds" it keeps running inside
+// the SDK even after our Promise.race aborts), *every* subsequent auth-touching
+// call queues behind it and hangs forever — including storage.upload, which
+// reads the session internally before sending the request. Skipping the lock
+// lets calls execute immediately. The (tiny) cost: in the rare case two tabs
+// refresh concurrently, one could overwrite the other's token in localStorage;
+// the bootstrap detects that and re-signs in anonymously, so user impact is nil.
+// Before the SDK even spins up, wipe any Supabase session keys from localStorage
+// if a previous tab left a session that can't be cleanly refreshed. Any key the
+// SDK persists is prefixed `sb-`. This guarantees bootstrap starts from a clean
+// slate so no hung refresh_token call from the previous tab can latch us.
+function wipeSupabaseStorage() {
+  try {
+    const toRemove = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('sb-')) toRemove.push(k);
+    }
+    toRemove.forEach(k => localStorage.removeItem(k));
+    if (toRemove.length) console.log('[museum] wiped supabase localStorage keys', toRemove);
+  } catch (_) {}
+}
+
+const sb = (SUPABASE_URL.startsWith('http') && SUPABASE_ANON_KEY.length > 20)
+  ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth: {
+        // Passthrough lock — default navigator.locks can stay held by a crashed
+        // tab and deadlock every subsequent auth call across the SDK.
+        lock: async (_name, _acquireTimeout, fn) => fn(),
+        // No background refresh. Anon sessions in this app are short-lived and
+        // don't need it; the auto-refresh task is what most often gets stuck
+        // holding the auth lock in the SDK's internals.
+        autoRefreshToken: false,
+      },
+      realtime: {
+        params: { eventsPerSecond: 20 },
+        // Verbose logger — surfaces the actual WebSocket frames the SDK sends
+        // and receives. If the server is sending a specific close reason or
+        // rejecting a phx_join, it shows up here with the payload.
+        logger: (kind, msg, data) => {
+          try { console.log(`[rt ${kind}]`, msg, data !== undefined ? data : ''); }
+          catch (_) { console.log(`[rt ${kind}]`, msg); }
+        },
+      },
+    })
+  : null;
+if (!sb) console.warn('[museum] Supabase not configured — running in local-only mode.');
+
+// ---------- Direct-fetch helpers ----------
+// Every SDK call that goes through the PostgREST, storage, or auth clients can
+// deadlock on its internal auth plumbing after a tab recovers a bad session
+// (see the hung-lock saga we debugged on upload/hydrate/delete). These helpers
+// bypass the SDK entirely — raw fetches with the right headers, same result,
+// no locks. All HTTP call sites in the app should go through these.
+const SB_PROJECT_REF = SUPABASE_URL.match(/https:\/\/([^.]+)\./)?.[1] || '';
+const SB_AUTH_STORAGE_KEY = SB_PROJECT_REF ? `sb-${SB_PROJECT_REF}-auth-token` : null;
+
+function currentAccessToken() {
+  if (!SB_AUTH_STORAGE_KEY) return null;
+  try {
+    const parsed = JSON.parse(localStorage.getItem(SB_AUTH_STORAGE_KEY));
+    return parsed?.access_token || parsed?.currentSession?.access_token || null;
+  } catch { return null; }
+}
+function persistSession(session) {
+  if (!SB_AUTH_STORAGE_KEY || !session?.access_token) return;
+  localStorage.setItem(SB_AUTH_STORAGE_KEY, JSON.stringify(session));
+}
+
+// POST/GET/etc to Supabase Auth GoTrue (/auth/v1/...).
+async function sbAuthFetch(path, init = {}, { token } = {}) {
+  const res = await fetch(`${SUPABASE_URL}/auth/v1${path}`, {
+    ...init,
+    headers: {
+      'apikey': SUPABASE_ANON_KEY,
+      ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+      ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(init.headers || {}),
+    },
+  });
+  const text = await res.text().catch(() => '');
+  const body = text ? (() => { try { return JSON.parse(text); } catch { return text; } })() : null;
+  if (!res.ok) {
+    const err = new Error(body?.msg || body?.error_description || body?.error_code || body?.message || `HTTP ${res.status}`);
+    err.status = res.status;
+    err.body = body;
+    throw err;
+  }
+  return body;
+}
+// PostgREST (/rest/v1/...). Uses the user's current access token if present,
+// falls back to the anon key for publicly-readable tables.
+async function sbRestFetch(path, init = {}) {
+  const token = currentAccessToken();
+  const doFetch = (bearer) => fetch(`${SUPABASE_URL}/rest/v1${path}`, {
+    ...init,
+    headers: {
+      'apikey': SUPABASE_ANON_KEY,
+      'Authorization': `Bearer ${bearer}`,
+      ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(init.headers || {}),
+    },
+  });
+  let res = await doFetch(token || SUPABASE_ANON_KEY);
+  // Returning users can have an expired session JWT in localStorage; PostgREST
+  // rejects it with 401. Retry once using just the anon key — public-read paths
+  // (frames table SELECT, storage bucket) succeed, write paths propagate the
+  // 401 to the caller as before. The auth bootstrap refreshes the token in
+  // parallel; this just unblocks hydrate from the stale token on page load.
+  if (res.status === 401 && token && token !== SUPABASE_ANON_KEY) {
+    console.warn('[museum] stale session token → retrying with anon key', { path });
+    res = await doFetch(SUPABASE_ANON_KEY);
+  }
+  const text = await res.text().catch(() => '');
+  if (!res.ok) {
+    const err = new Error(text.slice(0, 200) || `HTTP ${res.status}`);
+    err.status = res.status;
+    try { err.body = JSON.parse(text); } catch { err.body = text; }
+    throw err;
+  }
+  if (!text) return null;
+  try { return JSON.parse(text); } catch { return text; }
+}
+// Tell the SDK's realtime client which JWT to use for WebSocket handshakes.
+// Must be called whenever our session changes — otherwise realtime authenticates
+// with a stale/empty token, channels connect then get CLOSED by the server, and
+// nothing (presence/avatars/live art) works after the first tab.
+function setRealtimeAuth() {
+  if (!sb?.realtime) return;
+  const tok = currentAccessToken();
+  console.log('[museum] setRealtimeAuth:', tok ? `jwt(len=${tok.length})` : 'null → anon apikey');
+  try { sb.realtime.setAuth(tok || null); }
+  catch (e) { console.warn('[museum] setRealtimeAuth failed', e); }
+}
+// Storage (/storage/v1/...). `body` may be a File/Blob for uploads or a string
+// for JSON control calls (like batch-delete).
+async function sbStorageFetch(path, init = {}) {
+  const token = currentAccessToken();
+  const headers = {
+    'apikey': SUPABASE_ANON_KEY,
+    'Authorization': `Bearer ${token || SUPABASE_ANON_KEY}`,
+    ...(typeof init.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
+    ...(init.headers || {}),
+  };
+  const res = await fetch(`${SUPABASE_URL}/storage/v1${path}`, { ...init, headers });
+  const text = await res.text().catch(() => '');
+  if (!res.ok) {
+    const err = new Error(text.slice(0, 200) || `HTTP ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+  if (!text) return null;
+  try { return JSON.parse(text); } catch { return text; }
+}
+
+// Anonymous sign-in. Every browser gets a real auth.users row + JWT with no
+// login UI. RLS on `frames` and on the `art` storage bucket enforces that a
+// caller can only insert/delete rows + objects they own (auth.uid() = user_id).
+// The Supabase SDK persists the session in localStorage, so repeat visits reuse
+// the same anon user.
+let userId = null;
+let isAdmin = false;
+let userEmail = null;
+// Every Supabase call is timeout-wrapped. A previous tab that closed mid-auth
+// can leave localStorage + the internal navigator lock in a state where
+// getSession() or signInAnonymously() never resolves — which used to hang every
+// `await authReady` downstream (upload, delete, admin). On timeout we clear the
+// session and retry anon sign-in, so the app self-heals instead of bricking.
+// Bootstrap auth via direct fetch, not the SDK. If a previous tab left a
+// session in localStorage, validate it by calling /auth/v1/user; if that 401s
+// or times out, wipe and anon-sign-in fresh. Keeps the app self-healing while
+// side-stepping every hang we've seen in the SDK's auth plumbing.
+const authReady = sb
+  ? (async () => {
+      const withTimeout = (p, ms, label) => Promise.race([
+        p,
+        new Promise((_, reject) => setTimeout(() => reject(new Error(label + ' timed out after ' + ms + 'ms')), ms)),
+      ]);
+      async function anonSignIn() {
+        try {
+          const body = await withTimeout(
+            sbAuthFetch('/signup', { method: 'POST', body: JSON.stringify({ data: {} }) }),
+            8000, 'signInAnonymously'
+          );
+          const session = body?.access_token ? body : body?.session;
+          if (session?.access_token) {
+            persistSession(session);
+            userId = session.user?.id || null;
+            userEmail = session.user?.email || null;
+            setRealtimeAuth();
+            // Manually fire what onAuthStateChange would have fired, since
+            // the SDK doesn't know about this session change.
+            refreshAdminStatus();
+          }
+        } catch (e) {
+          console.warn('[museum] anon sign-in failed', e);
+        }
+      }
+      const token = currentAccessToken();
+      if (token) {
+        // Session exists — verify it. /auth/v1/user returns the user if the
+        // token is still valid; 401 (or timeout) means it's stale.
+        try {
+          const user = await withTimeout(
+            sbAuthFetch('/user', { method: 'GET' }, { token }),
+            4000, 'validateSession'
+          );
+          if (user?.id) {
+            userId = user.id;
+            userEmail = user.email || null;
+            setRealtimeAuth();
+            refreshAdminStatus();
+          } else {
+            wipeSupabaseStorage();
+            await anonSignIn();
+          }
+        } catch (e) {
+          console.warn('[museum] session validate failed, starting fresh', e);
+          wipeSupabaseStorage();
+          await anonSignIn();
+        }
+      } else {
+        await anonSignIn();
+      }
+    })()
+  : Promise.resolve();
+
+// Recompute admin status from the server and update any open admin UI.
+// Dedup concurrent calls: if one is in flight, return its promise.
+let _adminRefreshPending = null;
+async function refreshAdminStatus() {
+  if (_adminRefreshPending) return _adminRefreshPending;
+  _adminRefreshPending = (async () => {
+    if (!sb || !userId) { isAdmin = false; renderAdminPanel?.(); return; }
+    try {
+      // Direct fetch — avoids the SDK's auth-plumbing deadlock that used to
+      // leave isAdmin silently stuck at false for minutes.
+      const data = await sbRestFetch('/rpc/is_admin', { method: 'POST', body: '{}' });
+      isAdmin = !!data;
+    } catch (e) {
+      console.warn('[museum] is_admin failed', e);
+      isAdmin = false;
+    }
+    renderAdminPanel?.();
+  })();
+  try { await _adminRefreshPending; } finally { _adminRefreshPending = null; }
+}
+
+// Track auth state changes (sign-in, sign-out, token refresh) so userId and
+// isAdmin stay in sync after the admin logs in or out.
+if (sb) {
+  sb.auth.onAuthStateChange(async (_event, session) => {
+    userId = session?.user?.id || null;
+    userEmail = session?.user?.email || null;
+    await refreshAdminStatus();
+  });
+}
+
+// Small transient bottom-center message (claim failures, upload errors).
+const toastEl = document.getElementById('toast');
+let toastTimer = null;
+function toast(msg, ms = 2200) {
+  if (!toastEl) return;
+  toastEl.textContent = msg;
+  toastEl.classList.add('visible');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('visible'), ms);
+}
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xebd9b4);
+scene.fog = new THREE.Fog(0xffffff, 30, 110);
+
+// FOV = 90° (wide; ≈ 17.5 mm focal length on a 35 mm film reference).
+const camera = new THREE.PerspectiveCamera(90, innerWidth / innerHeight, 0.05, 200);
+camera.position.set(0, 1.7, 0);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.useLegacyLights = true;
+document.body.appendChild(renderer.domElement);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// Ambient + hemisphere fill disabled so the headlamp's falloff reads cleanly.
+// Re-enable if distant frames feel too swallowed by the dark.
+// scene.add(new THREE.AmbientLight(0xd8b070, 0.06));
+// scene.add(new THREE.HemisphereLight(0xffd9a0, 0x3a2614, 0.08));
+
+
+// ---------- Identity ----------
+// Opaque per-browser id (stable across reloads) + user-entered display name.
+// Both are public (shown on hung art and on the user's own avatar to others),
+// so nothing sensitive lives here.
+function uuid4() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+    const r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
+    return v.toString(16);
+  });
+}
+// Per-tab session id. sessionStorage (not localStorage) so two tabs get two
+// distinct ids — with server-side presence (PartyKit onClose), a shared id
+// would have both tabs writing the same peer node and confuse the remotes map.
+const sessionId = sessionStorage.getItem('museum.sid') || (() => {
+  const id = uuid4(); sessionStorage.setItem('museum.sid', id); return id;
+})();
+let displayName = (localStorage.getItem('museum.name') || '').trim();
+
+const nameInput = document.getElementById('displayName');
+const enterHint = document.getElementById('enterHint');
+nameInput.value = displayName;
+function refreshEnterHint() {
+  const ok = nameInput.value.trim().length > 0;
+  enterHint.textContent = ok ? 'Press enter or click to begin' : 'Enter a name to start';
+  enterHint.classList.toggle('disabled', !ok);
+}
+refreshEnterHint();
+nameInput.addEventListener('input', refreshEnterHint);
+// Prevent overlay click-to-lock from firing when the user clicks into the input.
+nameInput.addEventListener('click', e => e.stopPropagation());
+nameInput.addEventListener('keydown', e => e.stopPropagation());
+
+// Controls: PointerLockControls drives a proxy object so mouse deltas feed a
+// *target* orientation; the real camera slerps toward it each frame for a
+// weighty "follow-through" feel instead of a razor-sharp 1:1 mapping.
+const cameraProxy = new THREE.Object3D();
+cameraProxy.rotation.order = 'YXZ';
+const controls = new PointerLockControls(cameraProxy, document.body);
+const CAMERA_FOLLOW_HALFLIFE = 0.06;   // seconds — bigger = heavier/laggier feel
+const overlay = document.getElementById('overlay');
+// When we open the file picker we have to exit pointer lock (the browser forces
+// it for the modal dialog). We don't want the big "ENDLESS MUSEUM" overlay to
+// flash in during that — it makes upload feel like it bounced you out.
+let isUploading = false;
+// Which frame's upload are we currently claiming? Broadcast via presence so
+// remote peers can render an "uploading by <name>" placeholder on it and
+// block their own E-press on that frame while we're in flight.
+let currentUploadingFrameId = null;
+// Track whether the user has already completed the initial name-entry + lock
+// handshake. Once true we never show the full overlay again on subsequent
+// unlocks (Esc, tab switch, window blur) — just a subtle "click to resume"
+// prompt. Keeps the session running so the user can switch tabs freely.
+let hasEntered = false;
+const resumeHintEl = document.getElementById('resumeHint');
+function enterMuseum() {
+  const name = nameInput.value.trim();
+  if (!name) { nameInput.focus(); return; }
+  if (name !== displayName) {
+    displayName = name;
+    localStorage.setItem('museum.name', displayName);
+  }
+  // Safari may deny pointer-lock even when we request it from this click;
+  // in that case the 'lock' event never fires, so drive state here instead:
+  // mark hasEntered + fire startPresence + hide overlay unconditionally. If
+  // lock does succeed, the lock handler harmlessly sets the same state again.
+  hasEntered = true;
+  overlay.style.display = 'none';
+  updatePeopleCount();
+  startPresence();
+  try { controls.lock(); } catch (_) {}
+}
+overlay.addEventListener('click', enterMuseum);
+// Return/Enter from the name field commits the name and locks, so typing flows
+// straight into the scene without reaching for the mouse.
+nameInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); enterMuseum(); }
+});
+controls.addEventListener('lock', () => {
+  hasEntered = true;
+  overlay.style.display = 'none';
+  resumeHintEl?.classList.remove('visible');
+  updatePeopleCount();
+});
+controls.addEventListener('unlock', () => {
+  if (isUploading) return;      // upload flow handles its own re-lock
+  // On every unlock AFTER the first entry, keep the scene running and just
+  // show a subtle resume prompt. The big overlay only appears on the initial
+  // load. This way Esc / tab-switch / window-blur don't kick the user out of
+  // their session — their avatar stays present, realtime keeps flowing, they
+  // can click anywhere in the scene to regain mouse-look.
+  if (hasEntered) {
+    resumeHintEl?.classList.add('visible');
+  } else {
+    overlay.style.display = 'flex';
+  }
+  updatePeopleCount();
+});
+// Click anywhere in the 3D scene (not on UI chrome) to regain pointer lock.
+addEventListener('click', e => {
+  if (!hasEntered) return;
+  if (controls.isLocked || isUploading) return;
+  if (e.target.closest('#hud, #admin, #overlay, #uploadLoader, #gaze-prompt, #reticle, #resumeHint')) {
+    // The resumeHint itself has a click handler below; UI elements shouldn't
+    // swallow into a re-lock so they stay interactive.
+    return;
+  }
+  try { controls.lock(); } catch (_) {}
+});
+// Also let clicking the resume hint itself re-lock directly.
+resumeHintEl?.addEventListener('click', () => {
+  if (!isUploading) { try { controls.lock(); } catch (_) {} }
+});
+scene.add(controls.getObject());
+scene.add(camera);
+
+// Headlamp: a warm candlelight-tinted point light parented to the camera so the
+// only real light source in the scene travels with the player. Warmer hue and
+// stronger decay make distant frames fade into shadow, evoking a cloistered hall
+// lit by a single lantern.
+const headlamp = new THREE.PointLight(0xffc680, 4.5, 22, 1.7);
+camera.add(headlamp);
+
+// Movement: only W/S are used — they advance/retreat the player's angle around the torus ring.
+const keys = {};
+addEventListener('keydown', e => keys[e.code] = true);
+addEventListener('keyup',   e => keys[e.code] = false);
+
+// ---------- Torus museum geometry ----------
+// Corridor is a toroid (donut) with invisible walls. Frames spiral along the inside
+// of the tube on a helix. The player is locked to the ring's center path; only
+// W/S move them forward/backward around the loop.
+const R_MAJOR      = 15;   // major radius: torus-center to tube-center
+const R_MINOR      = 2.5;  // minor radius: tube thickness (player walks at this radius)
+const R_WALL       = R_MINOR + 0.15;  // wall shell radius — frames sit flush on this surface
+const Y_CENTER     = 1.7;  // ring plane Y (also player eye height)
+// Spring-like helix: N_WINDS controls how many coils stack around the ring (pitch),
+// k = TOTAL_FRAMES / N_WINDS is frames per coil (how "complete" each coil looks).
+// 30 coils at pitch ≈ 4.2m, with 12 frames per coil → a visible, spring-like spiral.
+const N_WINDS      = 83;
+const TOTAL_FRAMES = 200;
+// Visual mirror: the back half of the ring [MIRROR_STRIDE, TOTAL_FRAMES)
+// echoes the claimed art from the front half [0, MIRROR_STRIDE) whenever the
+// corresponding back-half frame is itself unclaimed. Keeps the gallery feeling
+// full even when fewer than TOTAL_FRAMES unique visitors have hung pieces.
+// Purely client-side — no DB rows, no claim logic changes.
+const MIRROR_STRIDE = 100;
+
+// Procedural ornament: a grayscale bump map painted in classic museum-frame
+// motifs (egg-and-dart band, beaded edges, shadow ridges). Used as a bumpMap
+// on every frame material so each bar looks carved while keeping its own colour.
+function makeOrnamentBumpMap() {
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const ctx = c.getContext('2d');
+  // Mid-gray = no displacement
+  ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, S, S);
+
+  // Egg-and-dart band across the middle
+  for (let x = 0; x < S; x += 40) {
+    // egg body
+    ctx.fillStyle = '#b0b0b0';
+    ctx.beginPath(); ctx.ellipse(x + 20, S/2, 12, 18, 0, 0, Math.PI*2); ctx.fill();
+    // egg shadow
+    ctx.fillStyle = '#4a4a4a';
+    ctx.beginPath(); ctx.ellipse(x + 20, S/2 + 4, 8, 14, 0, 0, Math.PI*2); ctx.fill();
+    // egg highlight
+    ctx.fillStyle = '#d4d4d4';
+    ctx.beginPath(); ctx.ellipse(x + 20, S/2 - 4, 5, 10, 0, 0, Math.PI*2); ctx.fill();
+    // dart between eggs
+    ctx.fillStyle = '#a0a0a0';
+    ctx.beginPath();
+    ctx.moveTo(x + 40, S/2 - 14);
+    ctx.lineTo(x + 44, S/2);
+    ctx.lineTo(x + 40, S/2 + 14);
+    ctx.lineTo(x + 36, S/2);
+    ctx.closePath(); ctx.fill();
+  }
+
+  // Beading along top and bottom edges
+  for (let x = 8; x < S; x += 16) {
+    for (const yBead of [20, S - 20]) {
+      ctx.fillStyle = '#c4c4c4';
+      ctx.beginPath(); ctx.arc(x, yBead, 6, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#e4e4e4';
+      ctx.beginPath(); ctx.arc(x - 1, yBead - 2, 3, 0, Math.PI*2); ctx.fill();
+    }
+  }
+
+  // Recessed shadow lines at extreme top and bottom
+  ctx.fillStyle = '#3a3a3a';
+  ctx.fillRect(0, 0, S, 3);
+  ctx.fillRect(0, S - 3, S, 3);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 1);   // repeat across the long axis of each bar
+  return tex;
+}
+const ornamentMap = makeOrnamentBumpMap();
+
+// Frame material palette — each frame gets one of these for all of its bars
+// and lip, so frames read as gold / antique-gold / dark-wood / etc. like real
+// museum frames. Shared across frames with the same style for perf.
+// Matte materials — no metalness, full roughness kills the specular sheen so
+// each frame reads as a flat-coloured carved surface rather than reflective metal.
+const barMaterials = [
+  new THREE.MeshStandardMaterial({ color: 0xd4a84c, roughness: 0.85, metalness: 0.15 }), // bright gilt
+  new THREE.MeshStandardMaterial({ color: 0xe8c068, roughness: 0.80, metalness: 0.20 }), // polished gold
+  new THREE.MeshStandardMaterial({ color: 0xb8873a, roughness: 0.90, metalness: 0.10 }), // warm gold
+  new THREE.MeshStandardMaterial({ color: 0xa28940, roughness: 0.95, metalness: 0.05 }), // old gold (greenish)
+  new THREE.MeshStandardMaterial({ color: 0x8f6a2b, roughness: 0.95, metalness: 0.05 }), // antique gold
+  new THREE.MeshStandardMaterial({ color: 0xcfa85b, roughness: 0.85, metalness: 0.15 }), // pale champagne gold
+];
+// Carved-relief detail on every bar — shared bump map, colour comes from the material.
+barMaterials.forEach(m => { m.bumpMap = ornamentMap; m.bumpScale = 0.020; });
+
+// ---- Baroque moulding profile (shared by every bar of every frame) ---------
+// Cross-section of a classical museum frame: inner bead at the canvas edge,
+// concave cove in the middle, outer rounded lip, falling off to the wall.
+// Drawn in profile-local (X = cross-width from canvas outward, Y = depth
+// above the tube wall). ExtrudeGeometry sweeps this along Z = bar length.
+const MOULDING_W = 0.14;    // total cross-width of one bar (inner→outer)
+const MOULDING_D = 0.10;    // max height of the moulding above the wall
+function makeBaroqueProfile() {
+  const W = MOULDING_W, D = MOULDING_D;
+  const s = new THREE.Shape();
+  // Walked in COUNTER-CLOCKWISE order so ExtrudeGeometry's face normals point
+  // outward. With CW winding the whole moulding renders inside-out — flat back
+  // to the viewer, carving hidden against the wall. Still heavily inner-biased:
+  // tall sight-edge bead at X=0 (canvas side) sweeping down through a cove to a
+  // small outer fillet at X=W (wall side).
+  s.moveTo(0, 0);                                                                 // inner-back corner (canvas side)
+  s.lineTo(W, 0);                                                                 // baseline along the wall → outer-back
+  s.lineTo(W, D * 0.08);                                                          // outer roll-off begins
+  s.lineTo(W * 0.94, D * 0.28);                                                   // top of small outer fillet
+  s.quadraticCurveTo(W * 0.88, D * 0.40, W * 0.78, D * 0.25);                     // outer fillet crest into cove
+  s.bezierCurveTo(                                                                // long gentle cove, walked outward→inward
+    W * 0.58, D * 0.38,
+    W * 0.36, D * 0.72,
+    W * 0.20, D * 0.85
+  );
+  s.quadraticCurveTo(W * 0.06, D * 1.05, 0, D * 0.85);                            // over the prominent inner bead crest
+  s.lineTo(0, 0);                                                                 // down the inner face, close
+  return s;
+}
+const baroqueProfile = makeBaroqueProfile();
+
+// Build an extruded moulding bar, pre-oriented into frame-group-local coords
+// for one of the four edges. After this runs the geometry lives in the same
+// coordinate frame as a pre-existing BoxGeometry bar, so bend() still works.
+function buildMouldingBar(barLen, orientation, steps) {
+  const geom = new THREE.ExtrudeGeometry(baroqueProfile, {
+    depth: barLen,
+    bevelEnabled: false,
+    curveSegments: 8,
+    steps,
+  });
+  // Centre the extrusion along its length axis (shape-local Z).
+  geom.translate(0, 0, -barLen / 2);
+  // Basis matrices: columns are world directions for the mesh's local X/Y/Z.
+  // Profile axes: mesh X = cross-width (0=inner, W=outer), Y = depth above
+  // wall (0=back, D=front toward viewer), Z = length.
+  // Frame-group's +Z points away from the ring centre (into the wall) because
+  // g.lookAt() orients +Z toward target and g.rotateY(π) flips it. So profile
+  // depth Y (0→D, back→front) must map to group -Z for the carved face to end
+  // up pointing at the player instead of buried in the wall.
+  const X = new THREE.Vector3();
+  const Y = new THREE.Vector3();
+  const Z = new THREE.Vector3();
+  // Z basis is flipped alongside Y so the matrix stays right-handed — otherwise
+  // mirroring the basis inverts face normals and the moulding renders inside-out.
+  if (orientation === 'top')        { X.set( 0, 1, 0); Y.set(0, 0, -1); Z.set(-1, 0, 0); }
+  else if (orientation === 'bot')   { X.set( 0,-1, 0); Y.set(0, 0, -1); Z.set( 1, 0, 0); }
+  else if (orientation === 'left')  { X.set(-1, 0, 0); Y.set(0, 0, -1); Z.set( 0,-1, 0); }
+  else if (orientation === 'right') { X.set( 1, 0, 0); Y.set(0, 0, -1); Z.set( 0, 1, 0); }
+  const m = new THREE.Matrix4().makeBasis(X, Y, Z);
+  geom.applyMatrix4(m);
+  return geom;
+}
+
+// Floral corner rosette — an 8-petal flower with a raised central boss.
+// The petal outline is traced as r(θ) = R · (1 - p · |sin(N θ / 2)|^1.3), giving
+// rounded lobes that meet in soft valleys. Extruded with a bevel so the petals
+// catch highlights like a carved gilt ornament. The boss is a shorter bevelled
+// disc stacked on top for extra dimension at the centre.
+const rosetteGeom = (() => {
+  const OUTER = MOULDING_W * 0.48;   // petal tip radius
+  const PETAL_DEPTH = 0.35;          // how far the valleys dip (fraction of OUTER)
+  const PETALS = 8;
+  const SAMPLES = PETALS * 14;
+
+  // Petal ring.
+  const petalShape = new THREE.Shape();
+  for (let i = 0; i <= SAMPLES; i++) {
+    const t = i / SAMPLES;
+    const theta = t * Math.PI * 2;
+    const s = Math.abs(Math.sin(theta * PETALS / 2));
+    const softness = Math.pow(s, 1.3);           // 1.3 > 1 sharpens the tip, rounds the valley
+    const r = OUTER * (1 - PETAL_DEPTH * softness);
+    const x = Math.cos(theta) * r;
+    const y = Math.sin(theta) * r;
+    if (i === 0) petalShape.moveTo(x, y); else petalShape.lineTo(x, y);
+  }
+  const petals = new THREE.ExtrudeGeometry(petalShape, {
+    depth: MOULDING_D * 0.28,
+    bevelEnabled: true,
+    bevelSegments: 3,
+    bevelThickness: MOULDING_D * 0.10,
+    bevelSize: OUTER * 0.10,
+    curveSegments: 1,
+  });
+  petals.translate(0, 0, -(MOULDING_D * 0.28) / 2);
+
+  // Central raised boss.
+  const bossShape = new THREE.Shape();
+  bossShape.absarc(0, 0, OUTER * 0.28, 0, Math.PI * 2, false);
+  const boss = new THREE.ExtrudeGeometry(bossShape, {
+    depth: MOULDING_D * 0.18,
+    bevelEnabled: true,
+    bevelSegments: 4,
+    bevelThickness: MOULDING_D * 0.10,
+    bevelSize: OUTER * 0.08,
+    curveSegments: 18,
+  });
+  // Stack the boss on the player-facing side of the petals. Group-local -Z is
+  // toward the player, so shift the boss further in -Z than the petals' front.
+  boss.translate(0, 0, -(MOULDING_D * 0.28) / 2 - MOULDING_D * 0.18);
+
+  // Merge by concatenating attributes into a single BufferGeometry so each
+  // rosette is one draw call per frame.
+  const merged = BufferGeometryUtils.mergeGeometries([petals, boss], false);
+  return merged || petals;
+})();
+// Canvas uses MeshBasicMaterial so it ignores scene lights and ACES tone mapping.
+// That way the default state is pure #ffffff and uploaded images render as their
+// exact pixels — no emissive fudging, no tone compression squashing white to grey.
+// DoubleSide + depth settings are defensive against any surprise from the bend
+// (bent geometry normals/winding can occasionally flip in edge cases).
+// Blank-canvas texture shared across all empty frames — a painter's linen in a
+// slightly warmed-off-white, with a subtle woven weft/warp pattern and fine
+// grain so empty frames read as a dull unprimed canvas rather than a flat white.
+function makeBlankCanvasTexture() {
+  const SIZE = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = SIZE;
+  const ctx = c.getContext('2d');
+  // Aged unprimed-canvas base.
+  ctx.fillStyle = '#d9c99f';
+  ctx.fillRect(0, 0, SIZE, SIZE);
+  // Warp (vertical threads): a dense, low-opacity pattern.
+  ctx.strokeStyle = 'rgba(160, 128, 72, 0.22)';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < SIZE; x += 2) {
+    ctx.beginPath(); ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, SIZE); ctx.stroke();
+  }
+  // Weft (horizontal threads): slightly darker to suggest under/over weave.
+  ctx.strokeStyle = 'rgba(120, 90, 40, 0.18)';
+  for (let y = 0; y < SIZE; y += 2) {
+    ctx.beginPath(); ctx.moveTo(0, y + 0.5); ctx.lineTo(SIZE, y + 0.5); ctx.stroke();
+  }
+  // Grain noise on top, bias slightly warm.
+  const img = ctx.getImageData(0, 0, SIZE, SIZE);
+  const data = img.data;
+  for (let i = 0; i < data.length; i += 4) {
+    const n = (Math.random() - 0.5) * 28;
+    data[i]     = Math.max(0, Math.min(255, data[i]     + n));
+    data[i + 1] = Math.max(0, Math.min(255, data[i + 1] + n * 0.92));
+    data[i + 2] = Math.max(0, Math.min(255, data[i + 2] + n * 0.80));
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 3);
+  tex.anisotropy = 4;
+  tex.userData.shared = true;   // disposeMap() must not free the shared blank
+  return tex;
+}
+const blankCanvasTex = makeBlankCanvasTexture();
+
+const canvasMat = new THREE.MeshBasicMaterial({
+  map: blankCanvasTex,
+  color: 0xffffff,
+  toneMapped: false,
+  side: THREE.DoubleSide,
+  depthWrite: true,
+  depthTest: true,
+});
+
+const allFrames = [];
+const peopleCountEl = document.getElementById('peopleCount');
+function updatePeopleCount() {
+  if (!peopleCountEl) return;
+  // "online" = everyone visible in presence (other users in `remotes`) plus
+  // ourselves if we've entered the scene. Using hasEntered rather than
+  // controls.isLocked matters in Safari, where pointer-lock can be silently
+  // denied even after the user clicks through the overlay.
+  const others = remotes ? remotes.size : 0;
+  const me = hasEntered ? 1 : 0;
+  const total = others + me;
+  peopleCountEl.textContent = total > 0 ? total : '—';
+}
+
+function makeFrameAssembly(i) {
+  const u = (i / TOTAL_FRAMES) * Math.PI * 2;   // angle around big ring
+  const v = u * N_WINDS + Math.PI / 4;          // angle around tube (45° phase → × alignment, not +)
+  const cosU = Math.cos(u), sinU = Math.sin(u);
+  const cosV = Math.cos(v), sinV = Math.sin(v);
+
+  // Ring-center at u (the player's path) and outward radial in XZ
+  const rx = R_MAJOR * cosU, rz = R_MAJOR * sinU;
+  const outX = cosU,          outZ = sinU;
+
+  // Frame group origin sits on the WALL (shell) surface — not at R_MINOR where
+  // the player walks. R_WALL = R_MINOR + 0.15. This way the bars' flat backs
+  // (at group z = -bulge along the tube curve) land flush with the visible wall
+  // instead of floating 15cm in front of it.
+  const x = rx + R_WALL * cosV * outX;
+  const y = Y_CENTER + R_WALL * sinV;
+  const z = rz + R_WALL * cosV * outZ;
+
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+  // Use WORLD Y as "up" so every frame's top edge is aligned with global up —
+  // images display consistently right-side-up regardless of where the frame is
+  // around the ring. (Tangent-up was making frames "rotate" with u, so images
+  // on opposite sides of the tube showed up rotated 90°.)
+  g.up.set(0, 1, 0);
+  g.lookAt(rx, Y_CENTER, rz);   // -Z points at ring center
+  g.rotateY(Math.PI);           // flip so the canvas (+Z) faces the ring center
+
+  // Scale frame size by R_eff/R_MAJOR so frames on the outer rim (more arc
+  // per Δu) grow ~12.5% and frames on the inner rim (tighter arc) shrink ~12.5%,
+  // equalising the visual spacing around the ring. R_MINOR/R_MAJOR = 2.5/20 = 0.125.
+  const size  = 1.5 * (1 + (R_MINOR / R_MAJOR) * cosV);
+  const SEG   = 12;
+  const W     = MOULDING_W;  // moulding cross-width (constant across frame sizes)
+
+  // Pick one of the shared gilt-gold materials for this frame (deterministic
+  // so the sequence around the helix has consistent variety).
+  const frameMat = barMaterials[(i * 7) % barMaterials.length];
+
+  // Bend bar geometries so they hug the tube cross-section only.
+  // Local Y is along the tube's short (cross-section) curvature, so bending
+  // only in Y makes vertical bars curl around the tube while horizontal bars
+  // stay straight along their length (per intent).
+  const bend = (geom, offX, offY) => {
+    const p = geom.attributes.position;
+    for (let k = 0; k < p.count; k++) {
+      const ly = p.getY(k) + offY;
+      const bulge = ly*ly/(2*R_WALL);
+      p.setZ(k, p.getZ(k) - bulge);
+    }
+    p.needsUpdate = true;
+    geom.computeVertexNormals();
+  };
+
+  // Curve geometry along the MAJOR RING direction (group X). Straight horizontal
+  // bars extending along group X are chords of the ring at this v: for outer v
+  // (cosV > 0) a straight chord dives behind the wall at its ends; for inner v
+  // it pokes forward. The radial-inward direction in group coords is
+  // (0, sinV, -cosV), so at group-X offset dx from centre, displace each vertex
+  // by dx²/(2·r_ring)·(0, sinV, -cosV) to sit on the ring.
+  const r_ring = R_MAJOR + R_WALL * cosV;
+  const ringBend = (geom, offX) => {
+    const p = geom.attributes.position;
+    for (let k = 0; k < p.count; k++) {
+      const lx = p.getX(k) + offX;
+      const delta = lx*lx/(2*r_ring);
+      p.setY(k, p.getY(k) + delta * sinV);
+      p.setZ(k, p.getZ(k) - delta * cosV);
+    }
+    p.needsUpdate = true;
+    geom.computeVertexNormals();
+  };
+
+  // ---- BAROQUE MOULDING BARS -------------------------------------------------
+  // Each bar is a single ExtrudeGeometry using the shared baroque profile.
+  // position.y = size/2 places the top bar's inner edge flush with the canvas
+  // edge (profile X=0 → inner, X=W → outer). bend()'s offY shifts vertex Y to
+  // its world value for the tube-curvature calc.
+  const horizLen = size + 2 * W;   // top/bot span full width incl. corners
+  const vertLen  = size;           // left/right fit between top and bot
+  const mkBar = (geom, px, py, pz) => {
+    const m = new THREE.Mesh(geom, frameMat);
+    m.position.set(px, py, pz);
+    g.add(m);
+  };
+
+  let bar;
+  bar = buildMouldingBar(horizLen, 'top', SEG);   bend(bar, 0,  size/2);  ringBend(bar, 0);  mkBar(bar, 0,  size/2, 0);
+  bar = buildMouldingBar(horizLen, 'bot', SEG);   bend(bar, 0, -size/2);  ringBend(bar, 0);  mkBar(bar, 0, -size/2, 0);
+  bar = buildMouldingBar(vertLen,  'left', SEG);  bend(bar, 0,  0);       ringBend(bar, -size/2);  mkBar(bar, -size/2, 0, 0);
+  bar = buildMouldingBar(vertLen,  'right', SEG); bend(bar, 0,  0);       ringBend(bar,  size/2);  mkBar(bar,  size/2, 0, 0);
+
+  // ---- CORNER ROSETTES -------------------------------------------------------
+  // Small carved accents sitting on the four inner corners at the top face of
+  // the moulding — a classical baroque detail.
+  // Each corner is at tangent offset y = ±size/2 on the tube; the carved face
+  // there sits at group-z = -D - bulge(|y|). Push the rosette a hair further to
+  // sit just proud of the bead at that corner.
+  const cornerBulge = (size/2)*(size/2)/(2*R_WALL);
+  const cornerRingBulge = (size/2)*(size/2)/(2*r_ring);
+  const rosetteCorners = [
+    [-size/2,  size/2], [ size/2,  size/2],
+    [-size/2, -size/2], [ size/2, -size/2],
+  ];
+  for (const [rx_, ry_] of rosetteCorners) {
+    const r = new THREE.Mesh(rosetteGeom, frameMat);
+    // Offset the corner along the ring's radial-inward direction so the rosette
+    // sits on the wall's curved surface instead of hanging in air at outer v or
+    // diving into the wall. Then push it forward (-Z) past the bead at that
+    // corner by (cornerBulge from tube + cornerRingBulge from ring) + D.
+    const wallShiftY = cornerRingBulge * sinV;
+    const wallShiftZ = -cornerRingBulge * cosV;
+    const rosetteZ = -MOULDING_D - cornerBulge - 0.005 + wallShiftZ;
+    r.position.set(rx_, ry_ + wallShiftY, rosetteZ);
+    g.add(r);
+  }
+
+  // ---- CANVAS (white, mounted at the front of the frame opening) ----
+  // The canvas has rotation.y = π so its front (textured) face points inward
+  // at the viewer. That rotation inverts mesh z, so we bend in +Z here (opposite
+  // of the bars' -Z bend) — the Y-flip brings it back to tube-hugging curvature
+  // in world space.
+  const canvasGeo = new THREE.PlaneGeometry(size, size, SEG, SEG);
+  {
+    const p = canvasGeo.attributes.position;
+    for (let k = 0; k < p.count; k++) {
+      const lx = p.getX(k);
+      const ly = p.getY(k);
+      const tubeBulge = ly*ly/(2*R_WALL);        // tube cross-section curvature (vertical)
+      const ringBulge = lx*lx/(2*r_ring);        // major-ring curvature (horizontal)
+      // Canvas has rotation.y=π, which negates geom X and Z in group space. So
+      // to add group-Z shift of -ringBulge·cosV we ADD ringBulge·cosV to geom Z
+      // (double-negation). Tube Y bulge is unchanged by the rotation and keeps
+      // its original +Z (geom) sign.
+      p.setY(k, p.getY(k) + ringBulge * sinV);
+      p.setZ(k, p.getZ(k) + tubeBulge + ringBulge * cosV);
+    }
+    p.needsUpdate = true;
+    canvasGeo.computeVertexNormals();
+  }
+  const canvasMesh = new THREE.Mesh(canvasGeo, canvasMat.clone());
+  // Sit the canvas behind the inner bead (which peaks at -MOULDING_D in group
+  // space) but forward of the cove floor, so the bead visually overlaps the
+  // canvas edge. Negative because group-local +Z points into the wall.
+  canvasMesh.position.z = -MOULDING_D * 0.55;
+  canvasMesh.rotation.y = Math.PI;          // front face points inward at the viewer
+  canvasMesh.renderOrder = 1;               // canvas wins z-ties against the moulding front
+  // Canvas is always visible — carries the shared blank-canvas weave texture
+  // until art is hung, then swaps to the uploaded image.
+  g.add(canvasMesh);
+
+  const frameEntry = { id: allFrames.length, group: g, canvas: canvasMesh, filled: false, displayName: null, userId: null, imagePath: null, mirroredFrom: null };
+  allFrames.push(frameEntry);
+  g.userData.frame = frameEntry;
+  canvasMesh.userData.frame = frameEntry;   // so the raycaster can jump straight to the entry
+  return g;
+}
+
+// Build the full torus up front — it's a finite loop, no streaming needed.
+for (let i = 0; i < TOTAL_FRAMES; i++) scene.add(makeFrameAssembly(i));
+
+// Aged-parchment wall texture: a procedural warm base with low-frequency stains
+// (water/foxing marks) and high-frequency grain, baked into a CanvasTexture and
+// tiled around the torus. Tileable because repeat-wrapped; seams are hidden by
+// the grain's uniformity and the stain density.
+function makeParchmentTexture() {
+  const SIZE = 512;
+  const c = document.createElement('canvas');
+  c.width = c.height = SIZE;
+  const ctx = c.getContext('2d');
+
+  // Warm cream base, slightly darker than the overlay so the wall recedes
+  // visually and the frames pop.
+  ctx.fillStyle = '#e8d4ac';
+  ctx.fillRect(0, 0, SIZE, SIZE);
+
+  // Low-frequency warm/sepia splotches — evoke foxing, water stains, age spots.
+  // Drawn with wrap-around so seams blend.
+  const stainShades = ['#c9a968', '#d8be84', '#b8923a', '#dcc68f'];
+  for (let i = 0; i < 60; i++) {
+    const x = Math.random() * SIZE;
+    const y = Math.random() * SIZE;
+    const r = 30 + Math.random() * 120;
+    ctx.fillStyle = stainShades[(Math.random() * stainShades.length) | 0];
+    ctx.globalAlpha = 0.04 + Math.random() * 0.10;
+    // Draw the blob at (x, y) AND at wrapped positions so the pattern tiles.
+    for (const dx of [-SIZE, 0, SIZE]) for (const dy of [-SIZE, 0, SIZE]) {
+      ctx.beginPath();
+      ctx.arc(x + dx, y + dy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.globalAlpha = 1.0;
+
+  // Per-pixel grain on top of the stains.
+  const img = ctx.getImageData(0, 0, SIZE, SIZE);
+  const data = img.data;
+  for (let i = 0; i < data.length; i += 4) {
+    const n = (Math.random() - 0.5) * 22;
+    data[i]     = Math.max(0, Math.min(255, data[i]     + n));
+    data[i + 1] = Math.max(0, Math.min(255, data[i + 1] + n * 0.9));
+    data[i + 2] = Math.max(0, Math.min(255, data[i + 2] + n * 0.8));
+  }
+  ctx.putImageData(img, 0, 0);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 4;
+  return tex;
+}
+// Load the damask wallpaper. INTEGER repeat counts are important — a
+// non-integer repeat leaves a visible seam where the fractional tile meets
+// tile zero wrapping around the torus. The source JPG is designed to tile
+// edge-to-edge, so as long as we use integer repeats the pattern is seamless.
+const wallpaperTex = new THREE.TextureLoader().load('pattern.jpg');
+wallpaperTex.wrapS = wallpaperTex.wrapT = THREE.RepeatWrapping;
+wallpaperTex.colorSpace = THREE.SRGBColorSpace;
+wallpaperTex.anisotropy = 8;
+wallpaperTex.repeat.set(32, 8);    // 32 tiles around the ring, 8 around the tube — half the pattern scale
+wallpaperTex.flipY = false;        // vertical flip of the source image
+const parchmentTex = wallpaperTex;
+
+// Tube shell: the visible wall. Rendered BackSide so only its interior draws,
+// carrying the aged parchment texture. Also occupies the depth buffer so the
+// far side of the torus doesn't peek through gaps between nearby frames.
+const tubeShell = new THREE.Mesh(
+  new THREE.TorusGeometry(R_MAJOR, R_WALL, 64, 512),
+  // StandardMaterial so the wall responds to the headlamp's falloff instead of
+  // always rendering at full texture brightness. emissiveMap carries the same
+  // parchment at a low, dim intensity so the noise/foxing stays readable in
+  // unlit regions — without it the wall turns pure black past the headlamp and
+  // the aged texture disappears.
+  new THREE.MeshStandardMaterial({
+    map: parchmentTex,
+    emissiveMap: parchmentTex,
+    emissive: 0xffffff,
+    emissiveIntensity: 0.08,
+    side: THREE.BackSide,
+    roughness: 0.95,
+    metalness: 0.0,
+  })
+);
+tubeShell.rotation.x = Math.PI / 2;   // align torus axis with world Y (ring lies in XZ plane)
+tubeShell.position.y = Y_CENTER;
+scene.add(tubeShell);
+
+// ---------- Multiplayer: hydrate + subscribe ----------
+// On load: pull every claimed frame and render it. Afterward: subscribe to new
+// claims so art uploaded by other users appears live.
+async function hydrateAndSubscribe() {
+  if (!sb) return;
+  // Fire hydration immediately — do NOT wait for authReady. The frames table
+  // has a "read all" RLS policy and the storage bucket is public, so a plain
+  // anon-key call works without a user session. Awaiting authReady used to
+  // stall hydration by up to ~14 s on recovered sessions, and users spent that
+  // whole window staring at blank frames on the overlay. By painting Loading
+  // placeholders right away we get the per-frame skeleton visible in <500 ms
+  // regardless of auth bootstrap state.
+  try {
+    const data = await sbRestFetch('/frames?select=id,user_id,display_name,image_path');
+    console.log('[museum] hydrated', (data || []).length, 'frames');
+    const rows = data || [];
+    const claimedIds = new Set(rows.map(r => r.id));
+    for (const row of rows) {
+      applyArt(row.id, artPublicUrl(row.image_path), row.display_name, row.user_id, row.image_path);
+    }
+    // Back-half mirror: for each claim in the front half whose complement in
+    // the back half has no real claim, paint the complement as a visual mirror.
+    for (const row of rows) {
+      if (row.id >= MIRROR_STRIDE) continue;
+      const mirrorId = row.id + MIRROR_STRIDE;
+      if (mirrorId >= TOTAL_FRAMES) continue;
+      if (claimedIds.has(mirrorId)) continue;
+      paintMirrorFromRow(mirrorId, row);
+    }
+  } catch (e) {
+    console.warn('[museum] hydrate failed', e);
+    toast('could not load gallery');
+  }
+
+  // Realtime subscribe: held behind authReady because the SDK channel needs a
+  // token to authenticate its WebSocket handshake.
+  await authReady;
+  subscribeFramesLive();
+}
+let framesLiveChannel = null;
+function subscribeFramesLive() {
+  if (!sb) return;
+  if (framesLiveChannel) { try { sb.removeChannel(framesLiveChannel); } catch (_) {} framesLiveChannel = null; }
+  framesLiveChannel = sb.channel('frames-live')
+    .on('postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'frames' },
+        payload => {
+          const row = payload.new;
+          applyArt(row.id, artPublicUrl(row.image_path), row.display_name, row.user_id, row.image_path);
+          applyMirrorOnInsert(row);
+        })
+    .on('postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'frames' },
+        payload => {
+          // DELETE payloads only carry primary-key columns by default.
+          if (payload.old && typeof payload.old.id === 'number') {
+            const deletedId = payload.old.id;
+            clearArt(deletedId);
+            applyMirrorOnDelete(deletedId);
+          }
+        })
+    .subscribe((status, err) => {
+      console.log('[museum] frames-live status:', status, err || '');
+      // Same policy as presence: retry only on hard error, longer backoff.
+      if (status === 'CHANNEL_ERROR') {
+        framesLiveChannel = null;
+        setTimeout(subscribeFramesLive, 5000);
+      }
+    });
+}
+hydrateAndSubscribe();
+
+// ---------- Back-half visual mirror helpers ----------
+// Paints the source row's art onto the mirrored back-half frame, tagged with
+// `mirroredFrom` so we know later that the visible art there is a mirror and
+// not an independent claim. Safe to call repeatedly — applyArt(..., true)
+// swaps textures idempotently and never touches `filled`/`userId`/`imagePath`.
+function paintMirrorFromRow(mirrorId, row) {
+  const target = allFrames[mirrorId];
+  if (!target) return;
+  // A real claim at this id wins — only mirror when the slot is free (or is
+  // already a mirror we're refreshing).
+  if (target.filled && target.mirroredFrom == null) return;
+  target.mirroredFrom = row.id;
+  applyArt(mirrorId, artPublicUrl(row.image_path), row.display_name, row.user_id, row.image_path, true);
+}
+
+function applyMirrorOnInsert(row) {
+  if (row.id < MIRROR_STRIDE) {
+    const mirrorId = row.id + MIRROR_STRIDE;
+    if (mirrorId >= TOTAL_FRAMES) return;
+    const target = allFrames[mirrorId];
+    if (!target) return;
+    // Paint mirror unless the back-half slot already has its own real claim.
+    if (!target.filled || target.mirroredFrom != null) {
+      paintMirrorFromRow(mirrorId, row);
+    }
+  } else {
+    // A real claim in the back half supersedes any mirror that was there.
+    const target = allFrames[row.id];
+    if (target) target.mirroredFrom = null;
+  }
+}
+
+function applyMirrorOnDelete(deletedId) {
+  if (deletedId < MIRROR_STRIDE) {
+    // Source removed → clear the mirror target if it was mirroring this source.
+    const mirrorId = deletedId + MIRROR_STRIDE;
+    if (mirrorId >= TOTAL_FRAMES) return;
+    const target = allFrames[mirrorId];
+    if (target && target.mirroredFrom === deletedId) {
+      target.mirroredFrom = null;
+      clearArt(mirrorId);
+    }
+  } else {
+    // Back-half real claim removed → re-mirror from front-half source if still claimed.
+    const sourceId = deletedId - MIRROR_STRIDE;
+    const source = allFrames[sourceId];
+    if (source && source.filled && source.imagePath) {
+      paintMirrorFromRow(deletedId, {
+        id: sourceId,
+        user_id: source.userId,
+        display_name: source.displayName,
+        image_path: source.imagePath,
+      });
+    }
+  }
+}
+
+// ---------- Admin panel ----------
+// Gated behind #admin in the URL so normal visitors never see it. The panel
+// itself is cosmetic — the actual authorization happens on the server:
+// - `is_admin()` RPC checks if the current auth.uid() is in admin_users.
+// - `admin_clear_museum()` RPC raises if not an admin.
+// - RLS on `frames` allows admins to delete any row (see schema).
+// The client has no token, no secret, no hardcoded credentials.
+let renderAdminPanel = null;
+(function setupAdmin() {
+  const adminEl      = document.getElementById('admin');
+  const loginDiv     = document.getElementById('adminLogin');
+  const panelDiv     = document.getElementById('adminPanel');
+  const emailInput   = document.getElementById('adminEmail');
+  const passInput    = document.getElementById('adminPassword');
+  const loginBtn     = document.getElementById('adminLoginBtn');
+  const clearBtn     = document.getElementById('adminClearBtn');
+  const logoutBtn    = document.getElementById('adminLogoutBtn');
+  const identityEl   = document.getElementById('adminIdentity');
+  const statusEl     = document.getElementById('adminStatus');
+  if (!adminEl) return;
+
+  const syncVisible = () => adminEl.classList.toggle('visible', location.hash === '#admin');
+  syncVisible();
+  addEventListener('hashchange', syncVisible);
+
+  // Don't let clicks/typing in the panel bubble into the scene overlay.
+  adminEl.addEventListener('click',   e => e.stopPropagation());
+  adminEl.addEventListener('keydown', e => e.stopPropagation());
+
+  renderAdminPanel = () => {
+    if (isAdmin) {
+      loginDiv.style.display = 'none';
+      panelDiv.style.display = 'block';
+      identityEl.textContent = 'signed in as ' + (userEmail || userId?.slice(0, 8) || 'admin');
+    } else {
+      loginDiv.style.display = 'block';
+      panelDiv.style.display = 'none';
+      identityEl.textContent = '';
+    }
+  };
+  renderAdminPanel();
+
+  loginBtn.addEventListener('click', async () => {
+    if (!sb) { statusEl.textContent = 'supabase not configured'; return; }
+    const email = emailInput.value.trim();
+    const password = passInput.value;
+    if (!email || !password) { statusEl.textContent = 'enter email + password'; return; }
+    loginBtn.disabled = true;
+    statusEl.textContent = 'signing in…';
+    try {
+      // Direct fetch to GoTrue — same deadlock story: sb.auth.signInWithPassword
+      // queues behind any in-flight SDK auth op and can hang forever.
+      const session = await sbAuthFetch('/token?grant_type=password', {
+        method: 'POST',
+        body: JSON.stringify({ email, password }),
+      });
+      persistSession(session);
+      userId = session.user?.id || null;
+      userEmail = session.user?.email || null;
+      setRealtimeAuth();
+      await refreshAdminStatus();
+      statusEl.textContent = isAdmin ? 'welcome.' : 'signed in, but not an admin.';
+      if (!isAdmin) await adminDirectSignOut();
+      passInput.value = '';
+      renderAdminPanel?.();
+    } catch (err) {
+      statusEl.textContent = 'sign-in failed: ' + (err.message || err);
+    } finally {
+      loginBtn.disabled = false;
+    }
+  });
+
+  logoutBtn.addEventListener('click', async () => {
+    if (!sb) return;
+    logoutBtn.disabled = true;
+    statusEl.textContent = 'signing out…';
+    try {
+      await adminDirectSignOut();
+      statusEl.textContent = 'signed out.';
+    } catch (err) {
+      statusEl.textContent = 'sign-out threw: ' + (err.message || err);
+    } finally {
+      logoutBtn.disabled = false;
+    }
+  });
+
+  clearBtn.addEventListener('click', async () => {
+    console.log('[admin] clear clicked, isAdmin =', isAdmin, 'userId =', userId);
+    if (!sb || !isAdmin) { statusEl.textContent = 'not authorized'; return; }
+    if (!confirm('Wipe ALL art from the museum? This cannot be undone.')) return;
+    clearBtn.disabled = true;
+    statusEl.textContent = 'clearing…';
+    try {
+      // All three calls go through the direct-fetch helpers to avoid the SDK
+      // deadlock chain.
+      console.log('[admin] selecting frames…');
+      const rows = await sbRestFetch('/frames?select=image_path');
+      const paths = (rows || []).map(r => r.image_path).filter(Boolean);
+
+      console.log('[admin] calling admin_clear_museum RPC…');
+      const n = await sbRestFetch('/rpc/admin_clear_museum', { method: 'POST', body: '{}' });
+      console.log('[admin] RPC deleted', n, 'rows');
+
+      if (paths.length) {
+        console.log('[admin] removing', paths.length, 'storage objects');
+        try {
+          await sbStorageFetch('/object/art', {
+            method: 'DELETE',
+            body: JSON.stringify({ prefixes: paths }),
+          });
+        } catch (e) {
+          console.warn('[admin] storage batch delete failed', e);
+        }
+      }
+      // Locally clear every frame since the realtime DELETE events may not
+      // fire if the channel is closed (see presence CLOSED logs in console).
+      for (const frame of allFrames) if (frame.filled) clearArt(frame.id);
+      statusEl.textContent = `cleared ${n ?? paths.length} frame${(n ?? paths.length) === 1 ? '' : 's'}`;
+    } catch (err) {
+      console.error('[admin] clear failed', err);
+      statusEl.textContent = 'clear failed: ' + (err?.message || err);
+    } finally {
+      clearBtn.disabled = false;
+    }
+  });
+
+  // Admin-flow sign-out: direct fetch to GoTrue to invalidate the token
+  // server-side, wipe the session from localStorage, then direct anon sign-in
+  // so the regular gallery flow still works. Mirrors what the SDK's own
+  // signOut+signInAnonymously chain used to do, minus the lock deadlocks.
+  async function adminDirectSignOut() {
+    const token = currentAccessToken();
+    if (token) {
+      try { await sbAuthFetch('/logout', { method: 'POST', body: '{}' }, { token }); } catch (e) { console.warn('[admin] logout fetch failed', e); }
+    }
+    wipeSupabaseStorage();
+    userId = null;
+    userEmail = null;
+    isAdmin = false;
+    try {
+      const session = await sbAuthFetch('/signup', {
+        method: 'POST',
+        body: JSON.stringify({ data: {} }),
+      });
+      // Anon /signup returns the session fields at top level (access_token,
+      // refresh_token, user), though some servers nest them under `session`.
+      const s = session?.access_token ? session : session?.session;
+      if (s) {
+        persistSession(s);
+        userId = s.user?.id || null;
+        setRealtimeAuth();
+      }
+    } catch (e) {
+      console.warn('[admin] anon re-sign-in failed', e);
+    }
+  }
+})();
+
+// ---------- Art upload ----------
+const uploadInput = document.getElementById('upload');
+let pendingFrame = null;
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;   // 5 MB, matches storage policy
+
+const uploadLoaderEl = document.getElementById('uploadLoader');
+function showUploadLoader() { uploadLoaderEl && uploadLoaderEl.classList.add('visible'); }
+function hideUploadLoader() { uploadLoaderEl && uploadLoaderEl.classList.remove('visible'); }
+
+function finishUpload() {
+  isUploading = false;
+  pendingFrame = null;
+  // Release the remote-upload claim so peers clear their placeholder. If the
+  // upload succeeded the postgres_changes INSERT will have already painted the
+  // real art on their side; if it failed/cancelled, peers restore blank.
+  if (currentUploadingFrameId !== null) {
+    currentUploadingFrameId = null;
+    forceTrackPresence();
+  }
+  uploadInput.value = '';
+  hideUploadLoader();
+  // Re-lock from this user-gesture-adjacent callback; if the browser refuses,
+  // the overlay will still be hidden and a stray click/Esc will fix it.
+  controls.lock();
+}
+
+// Shared helper: given a frame id + image URL, render the image onto that frame's
+// canvas. Used by BOTH hydration (existing rows on load) and the realtime
+// subscription (claims made by other users / after our own insert).
+// The image is "contained" (fit by longer dimension with white letterboxing)
+// onto a square HTML canvas, which then becomes the Three.js texture — that way
+// the bent square canvas mesh stays unchanged and images don't get stretched.
+const ART_TILE = 1024;
+function applyArt(frameId, imageUrl, name, rowUserId, imagePath, mirrorOnly = false) {
+  const frame = allFrames[frameId];
+  if (!frame) return;
+  // Stamp the frame as filled + populate metadata immediately so the gaze prompt
+  // shows "Exhibited by X" (not "Press E…") and the raycast E-press is correctly
+  // blocked even before the image finishes downloading.
+  // For mirrored back-half frames we still mark `filled` (so they can't be
+  // claimed) and copy the source's display name (so the gaze prompt reads
+  // correctly), but we deliberately leave userId and imagePath null. That way
+  // the remove path — keyed off userId/imagePath and on a real DB row — cannot
+  // fire against a frame that has no real row.
+  frame.filled = true;
+  if (name) frame.displayName = name;
+  if (!mirrorOnly) {
+    if (rowUserId) frame.userId = rowUserId;
+    if (imagePath) frame.imagePath = imagePath;
+  }
+  // Paint the animated "Loading by X" placeholder while the image fetches.
+  // Skipped for blob: URLs (our own just-uploaded file) since those resolve
+  // near-instantly and the flash would be noisy.
+  if (/^https?:/i.test(imageUrl)) {
+    setFrameUploading(frame, name || null, 'Loading');
+  }
+  const img = new Image();
+  // Only request CORS for http(s) URLs — setting crossOrigin on blob: URLs
+  // can cause onload to never fire in Safari.
+  if (/^https?:/i.test(imageUrl)) img.crossOrigin = 'anonymous';
+  console.log('[applyArt] called', { frameId, src: imageUrl?.slice(0, 64) });
+  img.onload = () => {
+    console.log('[applyArt] img loaded', { frameId, w: img.naturalWidth, h: img.naturalHeight });
+    const c = document.createElement('canvas');
+    c.width = c.height = ART_TILE;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, ART_TILE, ART_TILE);
+    const scale = Math.min(ART_TILE / img.naturalWidth, ART_TILE / img.naturalHeight);
+    const w = img.naturalWidth * scale;
+    const h = img.naturalHeight * scale;
+    ctx.drawImage(img, (ART_TILE - w) / 2, (ART_TILE - h) / 2, w, h);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.center.set(0.5, 0.5);
+    tex.rotation = 0;          // canvas mesh + group already compensate orientation
+    tex.needsUpdate = true;
+    // disposeMap tears down the "Loading" placeholder texture + its repaint
+    // interval; the frame metadata was already stamped at the top of applyArt.
+    disposeMap(frame.canvas.material.map);
+    frame.canvas.material.map = tex;
+    frame.canvas.material.color.set(0xffffff);
+    frame.canvas.material.needsUpdate = true;
+  };
+  img.onerror = (e) => console.error('[applyArt] img load FAILED', { frameId, src: imageUrl?.slice(0, 64), e });
+  img.src = imageUrl;
+}
+
+// Paint an "UPLOADING…" placeholder onto a frame's canvas while the upload is
+// in flight. The placeholder's text cycles its dots and runs an indeterminate
+// progress bar beneath — repainted by an interval stored on the texture so
+// it gets cleaned up when the texture is disposed.
+function setFrameUploading(frame, uploaderName = null, label = 'Uploading') {
+  if (!frame) return;
+  disposeMap(frame.canvas.material.map);
+
+  const SZ = 512;
+  const htmlCanvas = document.createElement('canvas');
+  htmlCanvas.width = htmlCanvas.height = SZ;
+  const ctx = htmlCanvas.getContext('2d');
+
+  let barPhase = 0;
+
+  const paint = () => {
+    ctx.fillStyle = '#f2f2f2';
+    ctx.fillRect(0, 0, SZ, SZ);
+
+    ctx.fillStyle = '#555';
+    ctx.font = "bold 40px 'Playfair Display SC', serif";
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    // Shift the label up when we have a name line so both stay balanced
+    // around the progress bar.
+    const hasName = !!uploaderName;
+    ctx.fillText(label, SZ / 2, SZ / 2 - (hasName ? 42 : 20));
+    if (hasName) {
+      ctx.font = "24px 'Playfair Display SC', serif";
+      ctx.fillStyle = '#777';
+      ctx.fillText(`by ${uploaderName}`, SZ / 2, SZ / 2 - 6);
+    }
+
+    // Indeterminate slider bar beneath.
+    const barW = 260, barH = 8;
+    const barX = (SZ - barW) / 2;
+    const barY = SZ / 2 + (hasName ? 38 : 30);
+    ctx.fillStyle = '#dcdcdc';
+    ctx.fillRect(barX, barY, barW, barH);
+    const sliderW = 70;
+    const travel = barW - sliderW;
+    const xPos = barX + (Math.sin(barPhase * Math.PI * 2 - Math.PI / 2) + 1) * 0.5 * travel;
+    ctx.fillStyle = '#555';
+    ctx.fillRect(xPos, barY, sliderW, barH);
+
+    tex.needsUpdate = true;
+  };
+
+  const tex = new THREE.CanvasTexture(htmlCanvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.center.set(0.5, 0.5);
+  tex.rotation = 0;
+  tex.userData.placeholder = true;
+
+  paint();
+
+  const interval = setInterval(() => {
+    barPhase = (barPhase + 0.04) % 1;
+    paint();
+  }, 80);
+  tex.userData.cleanup = () => clearInterval(interval);
+
+  frame.canvas.material.map = tex;
+  frame.canvas.material.color.set(0xffffff);
+  frame.canvas.material.opacity = 1;
+  frame.canvas.material.needsUpdate = true;
+}
+function clearFrameUploadingIfPlaceholder(frame) {
+  if (!frame) return;
+  const map = frame.canvas.material.map;
+  if (map && map.userData && map.userData.placeholder) {
+    disposeMap(map);
+    frame.canvas.material.map = blankCanvasTex;
+    frame.canvas.material.needsUpdate = true;
+  }
+}
+
+// Safely dispose a texture, running any cleanup hook it carries (e.g. the
+// uploading-placeholder's repaint interval).
+function disposeMap(map) {
+  if (!map) return;
+  // The blank-canvas texture is shared across every empty frame — never free it.
+  if (map.userData?.shared) return;
+  try { map.userData?.cleanup?.(); } catch (_) {}
+  map.dispose();
+}
+
+// Reset a frame's canvas to empty (no texture, default white). Called on local
+// remove and on realtime DELETE events from other clients.
+function clearArt(frameId) {
+  const frame = allFrames[frameId];
+  if (!frame) return;
+  disposeMap(frame.canvas.material.map);
+  frame.canvas.material.map = blankCanvasTex;
+  frame.canvas.material.color.set(0xffffff);
+  frame.canvas.material.needsUpdate = true;
+  frame.filled = false;
+  frame.displayName = null;
+  frame.userId = null;
+  frame.imagePath = null;
+  frame.mirroredFrom = null;
+}
+
+// Resolve a storage path (e.g. "42/abc.jpg") into a public URL the browser can fetch.
+function artPublicUrl(imagePath) {
+  if (!sb) return imagePath;
+  return sb.storage.from('art').getPublicUrl(imagePath).data.publicUrl;
+}
+
+// Resize to the display cap (1024 on longest edge) and encode JPEG before upload.
+// The museum already redraws each frame into a 1024×1024 canvas, so anything
+// larger gets thrown away at render time. Shipping the compressed bytes cuts
+// Storage egress 10–50× and keeps repeat visits cheap when combined with the
+// immutable cache header below.
+//
+// OffscreenCanvas requires Safari 16.4+ / modern Chromium/Firefox. Fall back to
+// a DOM canvas on older Safari/iOS so event attendees on old phones still work.
+async function compressForUpload(file) {
+  const MAX_EDGE = 1024;
+  const hasOffscreen =
+    typeof OffscreenCanvas !== 'undefined' &&
+    typeof OffscreenCanvas.prototype.convertToBlob === 'function';
+
+  // createImageBitmap is the modern decode path; fall back to HTMLImageElement
+  // on any browser that lacks it (very old Safari/iOS especially with HEIC).
+  let w, h, src;
+  if (typeof createImageBitmap === 'function') {
+    src = await createImageBitmap(file);
+    const s = Math.min(1, MAX_EDGE / Math.max(src.width, src.height));
+    w = Math.max(1, Math.round(src.width * s));
+    h = Math.max(1, Math.round(src.height * s));
+  } else {
+    const url = URL.createObjectURL(file);
+    try {
+      src = await new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('image decode failed'));
+        img.src = url;
+      });
+    } finally {
+      // Revoke lazily — the Image has already decoded by onload.
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+    }
+    const s = Math.min(1, MAX_EDGE / Math.max(src.naturalWidth, src.naturalHeight));
+    w = Math.max(1, Math.round(src.naturalWidth * s));
+    h = Math.max(1, Math.round(src.naturalHeight * s));
+  }
+
+  if (hasOffscreen) {
+    const canvas = new OffscreenCanvas(w, h);
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(src, 0, 0, w, h);
+    if (src.close) src.close();
+    return await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 });
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(src, 0, 0, w, h);
+  if (src.close) src.close();
+  return await new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => blob ? resolve(blob) : reject(new Error('toBlob returned null')),
+      'image/jpeg',
+      0.85,
+    );
+  });
+}
+
+// Counter bumped every time a file is picked. The window 'focus' handler below
+// uses this to decide whether a regained-focus event is a real cancel or just
+// the window coming back after a successful pick (Chrome fires focus BEFORE
+// the change event in that case).
+let uploadChangeCounter = 0;
+uploadInput.addEventListener('change', async (e) => {
+  uploadChangeCounter++;
+  const file = e.target.files[0];
+  if (!file || !pendingFrame) { finishUpload(); return; }
+  const frame = pendingFrame;
+
+  if (file.size > MAX_UPLOAD_BYTES) {
+    toast(`image too large (max ${MAX_UPLOAD_BYTES / 1024 / 1024} MB)`);
+    finishUpload();
+    return;
+  }
+  if (!file.type.startsWith('image/')) {
+    toast('not an image file');
+    finishUpload();
+    return;
+  }
+
+  if (!sb) {
+    // Offline fallback: render locally only, no persistence or broadcast.
+    const url = URL.createObjectURL(file);
+    applyArt(frame.id, url, displayName || 'you');
+    finishUpload();
+    return;
+  }
+
+  showUploadLoader();
+  setFrameUploading(frame);
+  console.log('[upload] start', { frameId: frame.id, size: file.size, type: file.type, name: file.name });
+  try {
+    console.log('[upload] awaiting auth…');
+    await authReady;
+    // Bootstrap may have bailed if the previous tab left a poisoned session —
+    // try one more anon sign-in now via direct fetch so the user doesn't have
+    // to reload to recover.
+    if (!userId) {
+      console.log('[upload] no userId after authReady — retrying anon sign-in');
+      wipeSupabaseStorage();
+      try {
+        const s = await sbAuthFetch('/signup', { method: 'POST', body: JSON.stringify({ data: {} }) });
+        const session = s?.access_token ? s : s?.session;
+        if (session) {
+          persistSession(session);
+          userId = session.user?.id || null;
+          setRealtimeAuth();
+        }
+      } catch (e) {
+        console.warn('[upload] retry anon sign-in failed', e);
+      }
+    }
+    console.log('[upload] auth ready, userId =', userId);
+    if (!userId || !currentAccessToken()) {
+      toast('sign-in stuck — reload the page');
+      clearFrameUploadingIfPlaceholder(frame);
+      finishUpload();
+      return;
+    }
+    // Compress to ≤1024 px JPEG before upload. Preserves displayed fidelity
+    // (frames render at 1024²) while cutting bytes 10–50×.
+    let uploadBlob;
+    try {
+      uploadBlob = await compressForUpload(file);
+    } catch (e) {
+      throw new Error(`decode: ${e.message || e}`);
+    }
+    const ext = 'jpg';
+    const path = `${userId}/${frame.id}/${uuid4()}.${ext}`;
+    console.log('[upload] POST starting', { path, origSize: file.size, compressedSize: uploadBlob.size });
+    const t0 = performance.now();
+    try {
+      await sbStorageFetch(`/object/art/${path}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'image/jpeg',
+          'x-upsert': 'false',
+          // Immutable: the filename contains a UUID so content never changes;
+          // 1-year cache header makes repeat visits free on Storage egress.
+          'cache-control': 'public, max-age=31536000, immutable',
+        },
+        body: uploadBlob,
+      });
+    } catch (e) {
+      throw new Error(`storage: ${e.message}`);
+    }
+    console.log('[upload] POST returned ok in', (performance.now() - t0) | 0, 'ms');
+
+    console.log('[upload] POST frames starting');
+    try {
+      await sbRestFetch('/frames?select=*', {
+        method: 'POST',
+        headers: { 'Prefer': 'return=representation' },
+        body: JSON.stringify({
+          id: frame.id,
+          user_id: userId,
+          display_name: displayName,
+          image_path: path,
+        }),
+      });
+    } catch (e) {
+      // PostgREST returns a JSON error with a `code` field. 23505 = unique_violation.
+      if (e.body?.code === '23505') {
+        toast('frame just got claimed by someone else');
+        // Best-effort cleanup of the orphaned object — fire and forget.
+        sbStorageFetch(`/object/art/${path}`, { method: 'DELETE' }).catch(() => {});
+      } else {
+        toast('upload failed: ' + (e.body?.message || e.message || 'unknown'));
+      }
+      clearFrameUploadingIfPlaceholder(frame);
+      return;
+    }
+    console.log('[upload] POST frames ok');
+    // Render locally straight away from the compressed blob — don't depend on
+    // the realtime INSERT coming back to us. Other clients still get it via
+    // postgres_changes; if realtime also fires here later applyArt just
+    // rebuilds the same texture (harmless). Using the compressed blob ensures
+    // what we see locally matches what's in storage.
+    applyArt(frame.id, URL.createObjectURL(uploadBlob), displayName, userId, path);
+  } catch (err) {
+    toast('upload failed: ' + (err.message || err));
+    clearFrameUploadingIfPlaceholder(frame);
+  } finally {
+    finishUpload();
+  }
+});
+// User closed the file dialog without picking anything. Modern Chrome/Firefox
+// fire this; Safari doesn't, so we also watch for the window regaining focus.
+uploadInput.addEventListener('cancel', () => finishUpload());
+addEventListener('focus', () => {
+  // File dialog just closed. Chrome fires focus BEFORE the input 'change' event
+  // when a file is picked, so we can't cancel immediately — that would kill the
+  // upload state before change gets to run. Snapshot the change counter, wait
+  // briefly, and only cancel if no change event fired in between.
+  const before = uploadChangeCounter;
+  setTimeout(() => {
+    if (isUploading && pendingFrame && uploadChangeCounter === before) {
+      finishUpload();
+    }
+  }, 400);
+});
+
+// ---------- Gaze-based interaction ----------
+// Shoot a ray from the camera straight forward; if it hits a frame's canvas
+// within reach, light up the reticle + show the "click to hang art" prompt.
+// Clicking while gazing (or pressing E) opens the upload picker for that frame.
+const reticleEl    = document.getElementById('reticle');
+const gazePromptEl = document.getElementById('gaze-prompt');
+const raycaster    = new THREE.Raycaster();
+const _gazeDir     = new THREE.Vector3();
+const canvasMeshes = allFrames.map(f => f.canvas);
+let gazedFrame     = null;
+const GAZE_RANGE   = 6;  // metres — you have to be near a frame to interact
+
+function updateGaze() {
+  if (!controls.isLocked) {
+    gazedFrame = null;
+    reticleEl.classList.remove('targeting');
+    gazePromptEl.classList.remove('visible');
+    return;
+  }
+  camera.getWorldDirection(_gazeDir);
+  raycaster.set(camera.position, _gazeDir);
+  raycaster.far = GAZE_RANGE;
+  const hits = raycaster.intersectObjects(canvasMeshes, false);
+  if (hits.length > 0) {
+    gazedFrame = hits[0].object.userData.frame;
+    reticleEl.classList.add('targeting');
+    gazePromptEl.classList.add('visible');
+    if (gazedFrame.remoteUploadingBy) {
+      gazePromptEl.textContent = `${gazedFrame.remoteUploadingBy.name || 'Someone'} is hanging art…`;
+    } else if (!gazedFrame.filled) {
+      gazePromptEl.textContent = 'Press E to exhibit art';
+    } else if (gazedFrame.userId && gazedFrame.userId === userId) {
+      gazePromptEl.textContent = 'Exhibited by you · Press R to remove';
+    } else if (isAdmin) {
+      gazePromptEl.textContent = `Exhibited by ${gazedFrame.displayName || 'anonymous'} · Press R to remove`;
+    } else {
+      gazePromptEl.textContent = `Exhibited by ${gazedFrame.displayName || 'anonymous'}`;
+    }
+  } else {
+    gazedFrame = null;
+    reticleEl.classList.remove('targeting');
+    gazePromptEl.classList.remove('visible');
+  }
+}
+
+function triggerUploadForGazed() {
+  if (!gazedFrame) return;
+  if (gazedFrame.remoteUploadingBy) {
+    toast(`${gazedFrame.remoteUploadingBy.name || 'someone'} is hanging art here`);
+    return;
+  }
+  if (gazedFrame.filled) { toast('frame already has art'); return; }
+  pendingFrame = gazedFrame;
+  isUploading = true;
+  // Broadcast our claim immediately so peers see the "Uploading by X" placeholder
+  // and their own E-press on this frame is blocked.
+  currentUploadingFrameId = gazedFrame.id;
+  forceTrackPresence();
+  // Open the picker first — some browsers treat exitPointerLock as ending the
+  // user gesture, which can block the file dialog from opening.
+  uploadInput.click();
+  controls.unlock();
+}
+
+// Press E while pointer-locked and gazing at a frame → open file picker for it.
+addEventListener('keydown', e => { if (e.code === 'KeyE' && controls.isLocked) triggerUploadForGazed(); });
+// Press R while pointer-locked and gazing at your own art → remove it.
+addEventListener('keydown', e => { if (e.code === 'KeyR' && controls.isLocked) removeGazed(); });
+
+async function removeGazed() {
+  if (!gazedFrame || !gazedFrame.filled) return;
+  // Mirror frames are a purely visual echo — there's no real DB row, so a
+  // remove would either no-op or only clear the local paint until the next
+  // hydrate/INSERT repaints it. Tell the user to clear the original instead.
+  if (gazedFrame.mirroredFrom != null) {
+    toast('mirrored art — remove the original to clear this');
+    return;
+  }
+  const isOwner = gazedFrame.userId && gazedFrame.userId === userId;
+  if (!isOwner && !isAdmin) {
+    toast('only the exhibitor can remove this');
+    return;
+  }
+  const frame = gazedFrame;
+  const imagePath = frame.imagePath;
+  // Optimistic local clear — realtime DELETE for other clients will also fire.
+  clearArt(frame.id);
+  if (!sb) return;
+  try {
+    await authReady;
+    if (!currentAccessToken()) { toast('remove failed: not signed in'); return; }
+    // Owner scopes by user_id; admin just scopes by id (RLS allows admins to
+    // delete any row, owner check is redundant for them).
+    let deletePath = `/frames?id=eq.${frame.id}`;
+    if (!isAdmin) deletePath += `&user_id=eq.${userId}`;
+    await sbRestFetch(deletePath, { method: 'DELETE', headers: { 'Prefer': 'return=minimal' } });
+    // Storage cleanup — fire-and-forget; orphan objects here don't affect UX.
+    if (imagePath) sbStorageFetch(`/object/art/${imagePath}`, { method: 'DELETE' }).catch(() => {});
+  } catch (err) {
+    toast('remove failed: ' + (err.message || err));
+  }
+}
+
+// ---------- Player motion locked to the ring ----------
+// Position is fully parameterized by u_player (angle around the big ring).
+let u_player = 0;
+function applyPlayerPosition() {
+  camera.position.set(
+    R_MAJOR * Math.cos(u_player),
+    Y_CENTER,
+    R_MAJOR * Math.sin(u_player)
+  );
+}
+applyPlayerPosition();
+// Initial look: down the ring tangent at u_player = 0, which is +Z.
+camera.lookAt(camera.position.x, Y_CENTER, camera.position.z + 1);
+// Match the proxy so the first frame isn't a big jump from identity rotation.
+cameraProxy.position.copy(camera.position);
+cameraProxy.quaternion.copy(camera.quaternion);
+
+// ---------- Multiplayer presence ----------
+// Each connected client tracks { u, yaw, name, color } on a presence channel.
+// We render a simple capsule avatar per remote session and lerp it toward the
+// latest received u_player so small network jitter doesn't make avatars pop.
+const remotes = new Map();   // sessionId → { u, uTarget, yaw, mesh, nameSprite, color }
+
+// Deterministic color from session id — shades of beige so the crowd reads as
+// quiet, wisp-like presence against the parchment walls rather than competing
+// with the art. Consistent per visitor so they're recognisable across reloads.
+const AVATAR_PALETTE = [
+  0xfffaf0,   // floral white
+  0xfaf0e1,   // linen
+  0xf5ebd6,   // papyrus
+  0xf0e4cb,   // cream
+  0xebdab8,   // parchment
+  0xe6d5b2,   // sand
+  0xddc9a0,   // wheat cream
+  0xd5bd8a,   // warm beige
+];
+function colorFromId(id) {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
+  const idx = (h >>> 0) % AVATAR_PALETTE.length;
+  return new THREE.Color(AVATAR_PALETTE[idx]);
+}
+
+function makeNameSprite(name) {
+  // Parchment tablet styled to match the overlay + HUD: aged cream fill, a
+  // double bronze-gilt rule around the edge, and deep sepia small-caps text.
+  const pad = 22, font = "22px 'Playfair Display SC', serif";
+  const c = document.createElement('canvas');
+  const ctx = c.getContext('2d');
+  ctx.font = font;
+  const w = Math.min(400, Math.ceil(ctx.measureText(name).width) + pad * 2);
+  const h = 46;
+  c.width = w; c.height = h;
+
+  // Parchment fill.
+  ctx.fillStyle = 'rgba(251, 243, 220, 0.94)';
+  ctx.fillRect(0, 0, w, h);
+  // Outer bronze rule.
+  ctx.strokeStyle = '#8a6a2c';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(1, 1, w - 2, h - 2);
+  // Inner hairline rule — the illuminated-manuscript "double border" look.
+  ctx.strokeStyle = 'rgba(138, 106, 44, 0.55)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(5, 5, w - 10, h - 10);
+
+  // Text.
+  ctx.font = font;
+  ctx.fillStyle = '#5a3a14';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(name, w / 2, h / 2 + 1);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.SpriteMaterial({ map: tex, depthTest: true, transparent: true });
+  const sprite = new THREE.Sprite(mat);
+  const scale = 0.004;  // world units per pixel
+  sprite.scale.set(w * scale, h * scale, 1);
+  return sprite;
+}
+
+// Soft beige wisp: a tinted core + three translucent halos. Normal blending
+// (not additive) because the scene background is white — additive would wash
+// out to white and the color would disappear.
+function makeAvatar(name, color) {
+  const group = new THREE.Group();
+
+  // Bright warm core reads as the glow "hotspot" against the parchment walls.
+  const core = new THREE.Mesh(
+    new THREE.SphereGeometry(0.08, 20, 16),
+    new THREE.MeshBasicMaterial({
+      color, transparent: true, opacity: 0.92, toneMapped: false,
+    })
+  );
+  group.add(core);
+
+  // Layered falloff halos. Opacities tuned so the orb reads as a soft glow
+  // rather than a dense sphere, while staying visible against a white scene.
+  const innerHalo = new THREE.Mesh(
+    new THREE.SphereGeometry(0.16, 20, 16),
+    new THREE.MeshBasicMaterial({
+      color, transparent: true, opacity: 0.42,
+      depthWrite: false, toneMapped: false,
+    })
+  );
+  group.add(innerHalo);
+
+  const outerHalo = new THREE.Mesh(
+    new THREE.SphereGeometry(0.30, 18, 14),
+    new THREE.MeshBasicMaterial({
+      color, transparent: true, opacity: 0.20,
+      depthWrite: false, toneMapped: false,
+    })
+  );
+  group.add(outerHalo);
+
+  const farHalo = new THREE.Mesh(
+    new THREE.SphereGeometry(0.52, 16, 12),
+    new THREE.MeshBasicMaterial({
+      color, transparent: true, opacity: 0.08,
+      depthWrite: false, toneMapped: false,
+    })
+  );
+  group.add(farHalo);
+
+  const tag = makeNameSprite(name || '···');
+  tag.position.y = 0.42;
+  group.add(tag);
+
+  return { group, tag, innerHalo, outerHalo, farHalo };
+}
+
+function addRemote(sessionId, state) {
+  const color = colorFromId(sessionId);
+  const parts = makeAvatar(state.name || '···', color);
+  scene.add(parts.group);
+  // Deterministic phase offset per session so bobs/pulses don't sync up.
+  let h = 0;
+  for (let i = 0; i < sessionId.length; i++) h = (h * 31 + sessionId.charCodeAt(i)) | 0;
+  const phase = (Math.abs(h) % 1000) / 1000;
+  // Tiny per-session offset along the ring so two users at the same u don't
+  // stack into one orb. ±0.03 rad ≈ ±0.45 m spread at R_MAJOR = 15. Purely
+  // client-side — computed from the sessionId that was already in the payload.
+  const uOffset = (phase - 0.5) * 0.06;
+  remotes.set(sessionId, {
+    u: state.u ?? 0,
+    uTarget: state.u ?? 0,
+    yaw: state.yaw ?? 0,
+    yawTarget: state.yaw ?? 0,
+    mesh: parts.group,
+    tag: parts.tag,
+    innerHalo: parts.innerHalo,
+    outerHalo: parts.outerHalo,
+    farHalo: parts.farHalo,
+    phase,
+    uOffset,
+    color,
+    name: state.name || '',
+    uploadingFrameId: typeof state.uploadingFrameId === 'number' ? state.uploadingFrameId : null,
+    lastSeenAt: performance.now(),
+  });
+  positionRemote(sessionId, true);
+}
+function updateRemoteState(sessionId, state) {
+  const r = remotes.get(sessionId);
+  if (!r) return;
+  if (typeof state.u === 'number')   r.uTarget = state.u;
+  if (typeof state.yaw === 'number') r.yawTarget = state.yaw;
+  if (state.name && state.name !== r.name) {
+    r.name = state.name;
+    r.mesh.remove(r.tag);
+    r.tag = makeNameSprite(state.name);
+    r.tag.position.y = 0.55;
+    r.mesh.add(r.tag);
+  }
+  r.uploadingFrameId = typeof state.uploadingFrameId === 'number' ? state.uploadingFrameId : null;
+}
+function removeRemote(sessionId) {
+  const r = remotes.get(sessionId);
+  if (!r) return;
+  scene.remove(r.mesh);
+  r.mesh.traverse(obj => {
+    if (obj.geometry) obj.geometry.dispose();
+    if (obj.material) {
+      if (obj.material.map) obj.material.map.dispose();
+      obj.material.dispose();
+    }
+  });
+  if (r.beam) disposeBeam(r);
+  remotes.delete(sessionId);
+}
+
+// Upload beam: an open-ended cone stretching from the uploader's avatar to
+// the frame they've claimed. Colored to match the avatar orb so the visual
+// link reads at a glance. Narrow end at the avatar, wide end at the frame.
+function makeUploadBeam(color) {
+  // radiusTop (at +Y, frame side) wide; radiusBottom (at -Y, avatar side) narrow.
+  // Cylinder height=1, then we scale.y to the live distance each frame.
+  const geom = new THREE.CylinderGeometry(0.35, 0.04, 1, 20, 1, true);
+  geom.translate(0, 0.5, 0);   // pivot at avatar end so scale.y extends outward
+  const mat = new THREE.MeshBasicMaterial({
+    color,
+    transparent: true,
+    opacity: 0.28,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    toneMapped: false,
+  });
+  return new THREE.Mesh(geom, mat);
+}
+const _beamUp = new THREE.Vector3(0, 1, 0);
+const _beamDir = new THREE.Vector3();
+function positionBeam(beam, fromPos, toPos) {
+  _beamDir.subVectors(toPos, fromPos);
+  const len = _beamDir.length();
+  if (len < 0.001) { beam.visible = false; return; }
+  beam.visible = true;
+  beam.position.copy(fromPos);
+  beam.quaternion.setFromUnitVectors(_beamUp, _beamDir.divideScalar(len));
+  beam.scale.set(1, len, 1);
+}
+function disposeBeam(r) {
+  if (!r.beam) return;
+  scene.remove(r.beam);
+  r.beam.geometry.dispose();
+  r.beam.material.dispose();
+  r.beam = null;
+  r.beamFrameId = null;
+}
+// Diff `remotes` against `allFrames` to paint/clear the "uploading by X"
+// placeholder on frames claimed by peers. Called from the presence sync
+// handler after remotes are added/updated/removed.
+// Toggle a visually "dull" state for a frame — desaturates and darkens the
+// gilt moulding + rosettes so the frame reads as "don't select this" from
+// across the room. Achieved by swapping each child's material for a dim clone
+// (and remembering the original so we can restore it exactly).
+function setFrameDimmed(frame, dim) {
+  for (const child of frame.group.children) {
+    if (child === frame.canvas || !child.material) continue;
+    if (dim) {
+      if (!child.userData.origMaterial) child.userData.origMaterial = child.material;
+      if (!child.userData.dimmedMaterial) {
+        const m = child.userData.origMaterial.clone();
+        m.color = m.color.clone();
+        m.color.multiplyScalar(0.01);
+        child.userData.dimmedMaterial = m;
+      }
+      child.material = child.userData.dimmedMaterial;
+    } else if (child.userData.origMaterial) {
+      child.material = child.userData.origMaterial;
+    }
+  }
+}
+
+function reconcileRemoteUploadIndicators() {
+  // Which frameIds are currently claimed by some remote?
+  const remoteUploadingByFrame = new Map();   // frameId → {sid, name}
+  for (const [sid, r] of remotes) {
+    if (typeof r.uploadingFrameId === 'number') {
+      remoteUploadingByFrame.set(r.uploadingFrameId, { sid, name: r.name || '' });
+    }
+  }
+  // Newly-uploading (or uploader changed): paint the placeholder, dim the
+  // moulding, stamp the frame so the raycast path can block E and the gaze
+  // prompt can swap text. Skip frames that already have real art — that's
+  // the canonical state.
+  for (const [frameId, info] of remoteUploadingByFrame) {
+    const frame = allFrames[frameId];
+    if (!frame) continue;
+    if (frame.filled) continue;
+    if (frame.remoteUploadingBy?.sid === info.sid) continue;
+    frame.remoteUploadingBy = info;
+    setFrameUploading(frame, info.name);
+    setFrameDimmed(frame, true);
+    // Spawn a beam on the uploader's remote entry pointing to this frame.
+    const r = remotes.get(info.sid);
+    if (r) {
+      if (r.beam) disposeBeam(r);
+      r.beam = makeUploadBeam(r.color || 0xffffff);
+      r.beamFrameId = frameId;
+      scene.add(r.beam);
+    }
+  }
+  // No longer uploading: clear the stamp. If applyArt already painted real art
+  // (INSERT landed first) leave the texture alone; otherwise restore the blank
+  // canvas weave. Restore the moulding colour either way.
+  for (const frame of allFrames) {
+    if (!frame.remoteUploadingBy) continue;
+    if (remoteUploadingByFrame.has(frame.id)) continue;
+    const oldSid = frame.remoteUploadingBy.sid;
+    frame.remoteUploadingBy = null;
+    setFrameDimmed(frame, false);
+    // Tear down any beam that was pointing at this frame.
+    const r = oldSid ? remotes.get(oldSid) : null;
+    if (r?.beam && r.beamFrameId === frame.id) disposeBeam(r);
+    if (!frame.filled) {
+      disposeMap(frame.canvas.material.map);
+      frame.canvas.material.map = blankCanvasTex;
+      frame.canvas.material.needsUpdate = true;
+    }
+  }
+}
+function positionRemote(sessionId, snap) {
+  const r = remotes.get(sessionId);
+  if (!r) return;
+  const u = r.u + (r.uOffset || 0);
+  const x = R_MAJOR * Math.cos(u);
+  const z = R_MAJOR * Math.sin(u);
+  r.mesh.position.set(x, Y_CENTER, z);   // orb floats at eye level
+  if (snap) r.mesh.updateMatrixWorld(true);
+}
+
+// Smoothly ease remote position each frame and animate the wisp bob + pulse.
+function stepRemotes(dt) {
+  const k = 1 - Math.exp(-dt / 0.15);
+  const t = performance.now() * 0.001;
+  for (const [sid, r] of remotes) {
+    r.u += (r.uTarget - r.u) * k;
+    positionRemote(sid, false);
+    // Gentle vertical float + slow halo pulse for the "wispy" feel.
+    const phaseRad = (r.phase || 0) * Math.PI * 2;
+    r.mesh.position.y = Y_CENTER + Math.sin(t * 1.1 + phaseRad) * 0.08;
+    if (r.outerHalo) r.outerHalo.scale.setScalar(1 + Math.sin(t * 1.7 + phaseRad) * 0.08);
+    if (r.farHalo)   r.farHalo.scale.setScalar(1 + Math.sin(t * 0.9 + phaseRad * 1.3) * 0.12);
+    // Keep any upload beam pointing from this avatar to its target frame.
+    if (r.beam && typeof r.beamFrameId === 'number') {
+      const frame = allFrames[r.beamFrameId];
+      if (frame) {
+        positionBeam(r.beam, r.mesh.position, frame.group.position);
+        // Subtle pulse on the beam's opacity so it reads as "live".
+        r.beam.material.opacity = 0.22 + Math.sin(t * 3.2 + phaseRad) * 0.08;
+      }
+    }
+  }
+}
+
+let party = null;
+let lastSent = { u: NaN, yaw: NaN, name: '' };
+let lastSentAt = 0;
+function partyIsOpen() {
+  return party && party.readyState === 1 /* OPEN */;
+}
+function sendPresence(now) {
+  if (!partyIsOpen()) return;
+  // 1 Hz cap (1000 ms). PartyKit/DO ingress is billed 20:1 for WS messages,
+  // so this rate keeps a single user at ~180 billable req/hr — 180 concurrent
+  // users for 1.5 hours = 48.6K req, ~49% of the 100K/day free-tier cap.
+  if (now - lastSentAt < 1000) return;
+  const look = new THREE.Vector3();
+  camera.getWorldDirection(look);
+  const yaw = Math.atan2(-look.x, -look.z);
+  const u = u_player;
+  if (
+    Math.abs(u - lastSent.u) < 0.0015 &&
+    Math.abs(yaw - lastSent.yaw) < 0.02 &&
+    lastSent.name === displayName
+  ) return;
+  lastSent = { u, yaw, name: displayName };
+  lastSentAt = now;
+  party.send(JSON.stringify({ t: 'state', ...myPresenceState(u, yaw) }));
+}
+// Single source of truth for what we send over the presence channel.
+// u/yaw/name/sid from the avatar loop; uploadingFrameId from the upload flow
+// so peers can render remote-upload indicators.
+function myPresenceState(u, yaw) {
+  return { u, yaw, name: displayName, sid: sessionId, uploadingFrameId: currentUploadingFrameId };
+}
+// Fire a presence update immediately, bypassing the 3 Hz throttle — used when
+// upload state transitions so peers see the indicator within one round-trip
+// instead of the next tick.
+function forceTrackPresence() {
+  if (!partyIsOpen()) return;
+  party.send(JSON.stringify({
+    t: 'state',
+    ...myPresenceState(lastSent.u ?? 0, lastSent.yaw ?? 0),
+  }));
+  lastSentAt = performance.now();
+}
+
+async function startPresence() {
+  if (!sb || party || !PRESENCE_HOST) return;
+  await authReady;
+  console.log('[museum] startPresence (partykit): host=', PRESENCE_HOST, 'sessionId=', sessionId);
+
+  party = new PartySocket({
+    host: PRESENCE_HOST,
+    // Binding name from wrangler.toml (lowercased). PartyServer routes requests
+    // to the matching Durable Object binding; default 'main' wouldn't match ours.
+    party: 'rooms',
+    room: 'museum:lobby',
+    // Evaluated on every (re)connect — Supabase rotates access tokens every
+    // ~hour, so fetching fresh inside the callback means reconnects always use
+    // the current token.
+    query: async () => {
+      try {
+        const { data: { session } } = await sb.auth.getSession();
+        return { token: session?.access_token ?? '' };
+      } catch (_) {
+        return { token: '' };
+      }
+    },
+  });
+
+  party.addEventListener('open', () => {
+    console.log('[museum] party open');
+    // Force a fresh send so the server's state cache (and other peers) see us.
+    lastSent = { u: NaN, yaw: NaN, name: '' };
+    sendPresence(performance.now());
+  });
+
+  party.addEventListener('close', (e) => {
+    console.log('[museum] party close', e?.code, e?.reason);
+    // partysocket auto-reconnects with exponential backoff — no manual retry.
+  });
+
+  party.addEventListener('error', (e) => {
+    console.warn('[museum] party error', e);
+  });
+
+  party.addEventListener('message', (e) => {
+    let msg;
+    try { msg = JSON.parse(e.data); } catch { return; }
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.t === 'state') {
+      if (!msg.sid || msg.sid === sessionId) return;
+      const now = performance.now();
+      if (!remotes.has(msg.sid)) addRemote(msg.sid, msg);
+      else updateRemoteState(msg.sid, msg);
+      const r = remotes.get(msg.sid);
+      if (r) r.lastSeenAt = now;
+      updatePeopleCount();
+      reconcileRemoteUploadIndicators();
+    } else if (msg.t === 'leave') {
+      if (msg.sid && remotes.has(msg.sid)) {
+        removeRemote(msg.sid);
+        updatePeopleCount();
+        reconcileRemoteUploadIndicators();
+      }
+    }
+  });
+}
+
+// Start presence only once the user has actually entered (has a display name).
+// No heartbeat / prune intervals needed — PartyKit's onClose fires on real
+// disconnect, so peers are cleaned up server-side and broadcast as `leave`.
+controls.addEventListener('lock', () => startPresence());
+
+// ---------- Gaze-zoom ----------
+// Put the reticle on a frame; after GAZE_HOLD_MS the FOV eases from BASE_FOV
+// down to ZOOM_FOV. Mouse motion and WASD no longer cancel the zoom — it only
+// pops back out when the reticle leaves the current frame (gazedFrame changes
+// to null or to a different frame).
+//
+// Easing: `zoomLinear` moves linearly toward zoomTarget at rate 1/ZOOM_DURATION
+// per second, then we run it through a smoothstep (3t²−2t³) for symmetric
+// ease-in-out on both the zoom-in and zoom-out transitions.
+const BASE_FOV = camera.fov;
+const ZOOM_FOV = 45;
+const GAZE_HOLD_MS = 300;
+const ZOOM_DURATION = 0.6;    // seconds for a full wide↔zoom transition
+let gazeStartMs = 0;
+let gazeZoomId = -1;          // frame.id the current hold is counting against
+let zoomLinear = 0;           // linear 0..1, driven at constant rate
+
+// ---------- Loop ----------
+const clock = new THREE.Clock();
+function tick() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  let isMoving = false;
+  if (controls.isLocked) {
+    const linearSpeed = (keys['ShiftLeft'] || keys['ShiftRight']) ? 9 : 3.5; // m/s along the ring
+    const fwd  = (keys['KeyW'] || keys['ArrowUp'])    ? 1 : 0;
+    const back = (keys['KeyS'] || keys['ArrowDown'])  ? 1 : 0;
+    const sR   = (keys['KeyD'] || keys['ArrowRight']) ? 1 : 0;
+    const sL   = (keys['KeyA'] || keys['ArrowLeft'])  ? 1 : 0;
+    isMoving = !!(fwd || back || sR || sL);
+
+    // Camera's horizontal look + right basis.
+    const look = new THREE.Vector3();
+    camera.getWorldDirection(look);
+    look.y = 0;
+    if (look.lengthSq() > 1e-6) look.normalize();
+    // right = look × up, with up = +Y. Verify: look = -Z (Three.js default gaze)
+    // → right = (-(-1), 0, 0) = (1,0,0) = +X, which is screen-right. ✓
+    const rightX = -look.z, rightZ = look.x;
+
+    // Combined desired world-XZ direction from WASD.
+    let dx = (fwd - back) * look.x + (sR - sL) * rightX;
+    let dz = (fwd - back) * look.z + (sR - sL) * rightZ;
+    const len = Math.hypot(dx, dz);
+    if (len > 1) { dx /= len; dz /= len; }
+
+    // Project onto ring tangent (only motion component along the locked path survives).
+    const tx = -Math.sin(u_player), tz = Math.cos(u_player);
+    const along = dx * tx + dz * tz;
+
+    // Linear speed along an arc of radius R corresponds to angular speed v/R.
+    u_player += along * (linearSpeed / R_MAJOR) * dt;
+    applyPlayerPosition();
+    sendPresence(performance.now());
+  }
+
+  // Camera rotation follows the mouse-driven proxy with a half-life lerp, so
+  // turning feels weighted rather than instant. Position is copied 1:1 since
+  // player movement is locked to the ring anyway.
+  cameraProxy.position.copy(camera.position);
+  const rk = 1 - Math.exp(-dt / CAMERA_FOLLOW_HALFLIFE);
+  camera.quaternion.slerp(cameraProxy.quaternion, rk);
+  stepRemotes(dt);
+  updateGaze();
+
+  // Decide target zoom: only when locked, reticle is on a frame, AND the
+  // player isn't currently moving with WASD. Walking resets the gaze timer
+  // so the zoom never builds up mid-stride; let go of WASD and the 0.3 s
+  // hold starts counting again.
+  let zoomTarget = 0;
+  if (controls.isLocked && gazedFrame && !isMoving) {
+    const now = performance.now();
+    if (gazedFrame.id !== gazeZoomId) {
+      gazeZoomId = gazedFrame.id;
+      gazeStartMs = now;
+    } else if (now - gazeStartMs >= GAZE_HOLD_MS) {
+      zoomTarget = 1;
+    }
+  } else {
+    gazeZoomId = -1;
+  }
+  // Drive zoomLinear linearly toward the target, then smoothstep for ease-in-out.
+  const step = dt / ZOOM_DURATION;
+  if (zoomTarget > zoomLinear)       zoomLinear = Math.min(zoomTarget, zoomLinear + step);
+  else if (zoomTarget < zoomLinear)  zoomLinear = Math.max(zoomTarget, zoomLinear - step);
+  const eased = zoomLinear * zoomLinear * (3 - 2 * zoomLinear);
+  const nextFov = BASE_FOV + (ZOOM_FOV - BASE_FOV) * eased;
+  if (Math.abs(nextFov - camera.fov) > 0.01) {
+    camera.fov = nextFov;
+    camera.updateProjectionMatrix();
+  }
+
+  renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+tick();
+</script>
+</body>
+</html>
